@@ -512,3 +512,8 @@ Check(!exSnapNoChange.HasChanges&&exSnapNoChange.Copied==0&&exSnapNoChange.Linke
 File.Delete(exFileNamedModules);
 var exSnapDeleteOnly=Job().Backup(exPlan);
 Check(exSnapDeleteOnly.HasChanges&&exSnapDeleteOnly.Copied==0&&exSnapDeleteOnly.Linked==1,"仅删除文件的快照 HasChanges 为 true");
+for(int r=0;r<10;r++){
+    var repeated=SearchHistory(searchPlan,"a.txt",true,0,10,default);
+    if(repeated.Length!=6)throw new Exception("连续搜索结果不一致");
+}
+Check(true,"连续多次全局搜索无 SQLite 游标或事务泄漏");

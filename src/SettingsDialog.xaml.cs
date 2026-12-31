@@ -9,6 +9,13 @@ using Microsoft.Win32;
 namespace TimeBackup;
 partial class SettingsDialog : Window
 {
+    static readonly SolidColorBrush OkBg=Freeze(new SolidColorBrush(Color.FromRgb(236,253,245)));
+    static readonly SolidColorBrush OkBorder=Freeze(new SolidColorBrush(Color.FromRgb(167,243,208)));
+    static readonly SolidColorBrush OkFg=Freeze(new SolidColorBrush(Color.FromRgb(6,95,70)));
+    static readonly SolidColorBrush WarnBg=Freeze(new SolidColorBrush(Color.FromRgb(255,251,235)));
+    static readonly SolidColorBrush WarnBorder=Freeze(new SolidColorBrush(Color.FromRgb(253,230,138)));
+    static readonly SolidColorBrush WarnFg=Freeze(new SolidColorBrush(Color.FromRgb(146,64,14)));
+    static SolidColorBrush Freeze(SolidColorBrush b){b.Freeze();return b;}
     readonly Program app;
     static readonly int[] intervals=[0,15,30,60,1440];
     internal SettingsDialog(Program owner)
@@ -44,15 +51,15 @@ partial class SettingsDialog : Window
         if(UseVss.IsChecked!=true){VssAdminBanner.Visibility=Visibility.Collapsed;return;}
         VssAdminBanner.Visibility=Visibility.Visible;
         if(ShadowSet.IsElevated){
-            VssAdminBanner.Background=new SolidColorBrush(Color.FromRgb(236,253,245));
-            VssAdminBanner.BorderBrush=new SolidColorBrush(Color.FromRgb(167,243,208));
-            VssAdminText.Foreground=new SolidColorBrush(Color.FromRgb(6,95,70));
+            VssAdminBanner.Background=OkBg;
+            VssAdminBanner.BorderBrush=OkBorder;
+            VssAdminText.Foreground=OkFg;
             VssAdminText.Text="✓ 当前已以管理员身份运行，保存后即可使用 VSS 卷影快照。";
             RestartAdminButton.Visibility=Visibility.Collapsed;
         }else{
-            VssAdminBanner.Background=new SolidColorBrush(Color.FromRgb(255,251,235));
-            VssAdminBanner.BorderBrush=new SolidColorBrush(Color.FromRgb(253,230,138));
-            VssAdminText.Foreground=new SolidColorBrush(Color.FromRgb(146,64,14));
+            VssAdminBanner.Background=WarnBg;
+            VssAdminBanner.BorderBrush=WarnBorder;
+            VssAdminText.Foreground=WarnFg;
             VssAdminText.Text="当前未以管理员身份运行，启用 VSS 备份将会报错。";
             RestartAdminButton.Visibility=Visibility.Visible;
         }

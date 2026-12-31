@@ -6,7 +6,7 @@
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
 try {
-    $version = '0.3.0'
+    $version = '0.4.0'
     $dotnet = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'
     if (!(Test-Path $dotnet)) { throw '需要安装 .NET 10 SDK x64' }
     $env:MSBuildEnableWorkloadResolver='false'
@@ -24,15 +24,13 @@ try {
     $artifactsRoot = Join-Path $PSScriptRoot 'artifacts'
     New-Item -ItemType Directory -Force -Path $artifactsRoot | Out-Null
 
+    $portableTarget = Join-Path $artifactsRoot "ReFilesForWindows-$version-免安装版.exe"
     $running = Get-Process -ErrorAction SilentlyContinue | Where-Object {
-        try { $_.Path -and $_.Path.StartsWith($artifactsRoot, [StringComparison]::OrdinalIgnoreCase) } catch { $false }
+        try { $_.Path -and [string]::Equals($_.Path, $portableTarget, [StringComparison]::OrdinalIgnoreCase) } catch { $false }
     }
     if ($running) {
-        $names = ($running | Select-Object -ExpandProperty ProcessName -Unique) -join ', '
-        throw "检测到 artifacts 目录中的程序仍在后台运行（$names），无法覆盖旧 EXE。请先在右下角托盘右键退出程序后再运行 ./build.ps1。"
+        throw "检测到 $portableTarget 仍在后台（系统托盘）运行，无法覆盖。请先在右下角托盘右键退出程序后再运行 ./build.ps1。"
     }
-
-    $portableTarget = Join-Path $artifactsRoot "ReFilesForWindows-$version-免安装版.exe"
     $portableStage = Join-Path $artifactsRoot '.portable-stage'
     if (Test-Path $portableStage) { Remove-Item -LiteralPath $portableStage -Recurse -Force }
 

@@ -20,6 +20,9 @@ partial class MainWindow : Window
         public string Path=>Source.Path;
         public string Tip=>Stopped?$"{Source.Path}\n（已从当前计划移出，仅显示此历史时间点保留的备份）":Source.Path;
     }
+    static readonly SolidColorBrush ModeBusyBrush=Freeze(new SolidColorBrush(Color.FromRgb(0,103,192)));
+    static readonly SolidColorBrush ModeIdleBrush=Freeze(new SolidColorBrush(Color.FromRgb(25,115,72)));
+    static SolidColorBrush Freeze(SolidColorBrush b){b.Freeze();return b;}
     readonly Program app;
     readonly System.Windows.Threading.DispatcherTimer toastTimer=new(){Interval=TimeSpan.FromSeconds(6)};
     Snapshot? snapshot;
@@ -51,7 +54,7 @@ partial class MainWindow : Window
     void Refresh()
     {
         Mode.Text=app.Mode;State.Text=app.Message;
-        Mode.Foreground=app.Busy?(app.Paused?Brushes.DarkOrange:new SolidColorBrush(Color.FromRgb(0,103,192))):new SolidColorBrush(Color.FromRgb(25,115,72));
+        Mode.Foreground=app.Busy?(app.Paused?Brushes.DarkOrange:ModeBusyBrush):ModeIdleBrush;
         Setup.IsEnabled=!app.Busy;
         SearchAll.IsEnabled=GlobalName.IsEnabled=Timeline.Items.Count>0;
         Run.Content="立即备份";

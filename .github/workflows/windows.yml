@@ -21,6 +21,6 @@ jobs:
         with:
           name: ReFilesForWindows-win-x64
           path: |
-            artifacts/ReFilesForWindows-0.3.0-免安装版.exe
-            artifacts/ReFilesForWindows-0.3.0-安装版.exe
+            artifacts/ReFilesForWindows-0.4.0-免安装版.exe
+            artifacts/ReFilesForWindows-0.4.0-安装版.exe
           if-no-files-found: error

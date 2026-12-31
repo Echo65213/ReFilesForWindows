@@ -1,6 +1,6 @@
-# ReFilesForWindows 0.3.0 · SQLite 开发版
+# ReFilesForWindows 0.4.0 · SQLite 开发版
 
-运行 artifacts/ReFilesForWindows-0.3.0-免安装版.exe（或使用 artifacts/ReFilesForWindows-0.3.0-安装版.exe 安装，均已内置 .NET 10 运行时），要求 Windows 10（1809 及以上）或 Windows 11 x64 和本地 NTFS。应用使用系统 winsqlite3.dll，无数据库服务或第三方 NuGet 包。退出其他运行中的旧版托盘程序后再使用。配置独立存储在 %LOCALAPPDATA%\TimeBackup\settings-v3.json。此开发版不读取早期快照，不迁移、不清除旧仓库。
+运行 artifacts/ReFilesForWindows-0.4.0-免安装版.exe（或使用 artifacts/ReFilesForWindows-0.4.0-安装版.exe 安装，均已内置 .NET 10 运行时），要求 Windows 10（1809 及以上）或 Windows 11 x64 和本地 NTFS。应用使用系统 winsqlite3.dll，无数据库服务或第三方 NuGet 包。退出其他运行中的旧版托盘程序后再使用。配置独立存储在 %LOCALAPPDATA%\TimeBackup\settings-v3.json。此开发版不读取早期快照，不迁移、不清除旧仓库。
 
 ## 开始
 

@@ -15,7 +15,7 @@ partial class LogWindow : Window
     string? focusSnapshotId;
     RunRecord[] allRuns=[];
     Dictionary<string,Snapshot> snapshotMap=[];
-    int loadSeq;
+    int runsSeq,issuesSeq;
 
     internal LogWindow(Program owner,string? snapshotId=null)
     {
@@ -23,7 +23,7 @@ partial class LogWindow : Window
         focusSnapshotId=snapshotId;
         InitializeComponent();
         Loaded+=(_,_)=>{app.Changed+=UpdateVerifyState;LoadRunsAsync();};
-        Closed+=(_,_)=>app.Changed-=UpdateVerifyState;
+        Closed+=(_,_)=>{runsSeq++;issuesSeq++;app.Changed-=UpdateVerifyState;};
     }
 
     public void FocusSnapshot(string? snapshotId)
@@ -41,7 +41,7 @@ partial class LogWindow : Window
 
     async void LoadRunsAsync()
     {
-        var seq=++loadSeq;
+        var seq=++runsSeq;
         var plan=app.Plan;
         RepoSummary.Text=plan==null?"尚未配置备份位置，仅显示本机任务日志":$"当前仓库：{plan.Target}";
         IssueEmpty.Text="正在加载日志…";
@@ -74,7 +74,7 @@ partial class LogWindow : Window
             return (merged.ToArray(),snapDict,warning);
         });
 
-        if(seq!=loadSeq)return;
+        if(seq!=runsSeq)return;
         if(repoWarning!=null)RepoSummary.Text=repoWarning;
         snapshotMap=map;
         allRuns=runs;
@@ -142,18 +142,18 @@ partial class LogWindow : Window
             IssueEmpty.Text="无法定位该时间点的备份仓库。";
             return;
         }
-        var seq=++loadSeq;
+        var seq=++issuesSeq;
         IssueHeading.Text=$"异常文件明细 · {run.TimeText}（沿用历史 {run.Carried}，未能备份 {run.Skipped}）";
         IssuesGrid.ItemsSource=null;
         IssueEmpty.Text="正在读取 SQLite 异常明细…";
         try{
             var items=await Task.Run(()=>Issues(plan,run.SnapshotId));
-            if(seq!=loadSeq)return;
+            if(seq!=issuesSeq)return;
             IssuesGrid.ItemsSource=items;
             IssueEmpty.Text=items.Length==0?"该时间点没有异常明细记录":"";
             if(items.Length>0)IssuesGrid.ScrollIntoView(items[0]);
         }catch(Exception ex){
-            if(seq==loadSeq)IssueEmpty.Text="读取异常明细失败："+ex.Message;
+            if(seq==issuesSeq)IssueEmpty.Text="读取异常明细失败："+ex.Message;
         }
     }
 

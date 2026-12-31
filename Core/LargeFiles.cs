@@ -65,7 +65,7 @@ public sealed partial class Engine
             var offset=state?.Position??0;
             if(offset<0||offset>length||offset>output.Length)offset=0;
             while(output.Position<offset){
-                int n=output.Read(buffer,0,(int)Math.Min(buffer.Length,offset-output.Position));
+                int n=output.Read(buffer,0,(int)Math.Min(BufferSize,offset-output.Position));
                 if(n==0)throw new EndOfStreamException();
                 hashState.AppendData(buffer,0,n);
                 Limit("校验断点 "+name,n,output.Position,offset);
@@ -89,7 +89,7 @@ public sealed partial class Engine
             while(input.Position<length){
                 long time=Stopwatch.GetTimestamp();
                 int n;
-                try{n=input.Read(buffer,0,(int)Math.Min(buffer.Length,length-input.Position));}
+                try{n=input.Read(buffer,0,(int)Math.Min(BufferSize,length-input.Position));}
                 catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){throw ClassifySourceError(ex,logicalPath);}
                 if(n==0)throw new SourceFileException("持续写入","备份期间源文件缩短："+name,retryable:true);
                 output.Write(buffer,0,n);
@@ -114,6 +114,19 @@ public sealed partial class Engine
         Link(dest,data);
         cachePath=cache;
         return (digest,key);
+    }
+
+    void DiscardResumeCache(string target,string logicalPath)
+    {
+        try{
+            var cache=Path.Combine(target,".resume");
+            if(!Directory.Exists(cache))return;
+            var key=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(logicalPath)));
+            var data=Path.Combine(cache,key+".data");
+            if(File.Exists(data))TemporaryTree.Remove(data);
+            File.Delete(Path.Combine(cache,key+".json.bak"));
+            File.Delete(Path.Combine(cache,key+".json"));
+        }catch{}
     }
 
     string? cachePath;

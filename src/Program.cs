@@ -91,11 +91,12 @@ sealed class Program : Application
             pauseItem.Text=Paused?"继续任务":"暂停任务";
             settingsItem.Enabled=!Busy;
         };
-        var iconStream=GetResourceStream(new Uri("ReFilesForWindows.ico",UriKind.Relative)).Stream;
-        var trayIcon=new System.Drawing.Icon(iconStream,Forms.SystemInformation.SmallIconSize);
+        System.Drawing.Icon trayIcon;
+        using(var iconStream=GetResourceStream(new Uri("ReFilesForWindows.ico",UriKind.Relative)).Stream)
+            trayIcon=new System.Drawing.Icon(iconStream,Forms.SystemInformation.SmallIconSize);
         tray=new Forms.NotifyIcon{Icon=trayIcon,Text="ReFilesForWindows",ContextMenuStrip=menu,Visible=true};
         tray.DoubleClick+=(_,_)=>ShowWindow();
-        Exit+=(_,_)=>{tray.Dispose();trayIcon.Dispose();iconStream.Dispose();menu.Dispose();};
+        Exit+=(_,_)=>{alarm.Stop();tray.Visible=false;tray.Dispose();trayIcon.Dispose();menu.Dispose();};
         alarm.Tick+=(_,_)=>{alarm.Stop();if(!Busy&&!Paused)Backup(scheduled:true);};
         try{
             Paused=File.Exists(PauseFile);
@@ -142,6 +143,7 @@ sealed class Program : Application
     }
     void ShowWindow()
     {
+        if(exiting)return;
         if(window==null){
             window=new MainWindow(this);
             window.Closed+=(_,_)=>window=null;

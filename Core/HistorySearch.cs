@@ -19,51 +19,58 @@ internal sealed partial class DirectoryIndex
         ct.ThrowIfCancellationRequested();
         // Each version covers [born, ended). Only its last retained snapshot is needed.
         Exec("BEGIN; CREATE TEMP TABLE matches(last_seq INTEGER,row_id INTEGER,PRIMARY KEY(last_seq,row_id)) WITHOUT ROWID;");
-        var match=exact?"name=? COLLATE NOCASE":"instr(lower(name),lower(?))>0";
-        Run($"INSERT INTO matches SELECT coalesce(ended-1,(SELECT max(seq) FROM snapshots)),row_id FROM versions WHERE folder=0 AND {match}",term);
-        var rows=Bind("""
-            SELECT s.header,v.entry,v.parent,coalesce(n.entry,'') FROM matches m
-            CROSS JOIN versions v CROSS JOIN snapshots s
-            LEFT JOIN versions n ON n.parent=v.parent AND n.name=v.name AND n.born=v.ended AND n.folder=0
-            WHERE v.row_id=m.row_id AND s.seq=m.last_seq
-            ORDER BY m.last_seq DESC,m.row_id DESC
-            """,[]);
-        var hits=new List<SearchHit>();
-        var folders=new Dictionary<string,(string Parent,string Name)>();
-        // A folder retains its Index across timestamp changes. A move or rename creates a new Index.
-        var dirs=Bind("SELECT parent,entry FROM versions WHERE folder=1",[]);
-        while(hits.Count<count&&Row(rows)){
-            ct.ThrowIfCancellationRequested();
-            var file=Parse<Entry>(Text(rows,1));
-            // A timestamp-only change can create another row. Compare only adjacent versions
-            // so a deletion or a return to earlier contents starts a new run.
-            var following=Text(rows,3);
-            if(following.Length>0){
-                var next=Parse<Entry>(following);
-                if(file.Hash==next.Hash&&file.Length==next.Length&&
-                   (file.Streams??[]).SequenceEqual(next.Streams??[]))continue;
-            }
-            if(offset>0){offset--;continue;}
-            var snap=Parse<Snapshot>(Text(rows));
-            var parent=Text(rows,2);
-            var parts=new Stack<string>();
-            while(parent!="root"){
-                if(parts.Count>180)throw new IOException("目录层级异常");
-                while(!folders.ContainsKey(parent)){
-                    ct.ThrowIfCancellationRequested();
-                    if(!Row(dirs))throw new IOException("备份索引缺少父目录");
-                    var folder=Parse<Entry>(Text(dirs,1));
-                    folders[folder.Index]=(Text(dirs),Name(folder.Name));
+        IntPtr rows=0,dirs=0;
+        try{
+            var match=exact?"name=? COLLATE NOCASE":"instr(lower(name),lower(?))>0";
+            Run($"INSERT INTO matches SELECT coalesce(ended-1,(SELECT max(seq) FROM snapshots)),row_id FROM versions WHERE folder=0 AND {match}",term);
+            rows=Bind("""
+                SELECT s.header,v.entry,v.parent,coalesce(n.entry,'') FROM matches m
+                CROSS JOIN versions v CROSS JOIN snapshots s
+                LEFT JOIN versions n ON n.parent=v.parent AND n.name=v.name AND n.born=v.ended AND n.folder=0
+                WHERE v.row_id=m.row_id AND s.seq=m.last_seq
+                ORDER BY m.last_seq DESC,m.row_id DESC
+                """,[],cache:false);
+            var hits=new List<SearchHit>();
+            var folders=new Dictionary<string,(string Parent,string Name)>();
+            // A folder retains its Index across timestamp changes. A move or rename creates a new Index.
+            dirs=Bind("SELECT parent,entry FROM versions WHERE folder=1",[],cache:false);
+            while(hits.Count<count&&Row(rows)){
+                ct.ThrowIfCancellationRequested();
+                var file=Parse<Entry>(Text(rows,1));
+                // A timestamp-only change can create another row. Compare only adjacent versions
+                // so a deletion or a return to earlier contents starts a new run.
+                var following=Text(rows,3);
+                if(following.Length>0){
+                    var next=Parse<Entry>(following);
+                    if(file.Hash==next.Hash&&file.Length==next.Length&&
+                       (file.Streams??[]).SequenceEqual(next.Streams??[]))continue;
                 }
-                var node=folders[parent];
-                parts.Push(node.Name);
-                parent=node.Parent;
+                if(offset>0){offset--;continue;}
+                var snap=Parse<Snapshot>(Text(rows));
+                var parent=Text(rows,2);
+                var parts=new Stack<string>();
+                while(parent!="root"){
+                    if(parts.Count>180)throw new IOException("目录层级异常");
+                    while(!folders.ContainsKey(parent)){
+                        ct.ThrowIfCancellationRequested();
+                        if(!Row(dirs))throw new IOException("备份索引缺少父目录");
+                        var folder=Parse<Entry>(Text(dirs,1));
+                        folders[folder.Index]=(Text(dirs),Name(folder.Name));
+                    }
+                    var node=folders[parent];
+                    parts.Push(node.Name);
+                    parent=node.Parent;
+                }
+                var path=parts.ToArray();
+                var source=snap.Plan.Sources.Single(x=>x.Alias==path[0]);
+                hits.Add(new(snap,file,path,Path.Combine(source.Path,Path.Combine(path[1..]),Name(file.Name))));
             }
-            var path=parts.ToArray();
-            var source=snap.Plan.Sources.Single(x=>x.Alias==path[0]);
-            hits.Add(new(snap,file,path,Path.Combine(source.Path,Path.Combine(path[1..]),Name(file.Name))));
+            return hits.ToArray();
+        }finally{
+            if(rows!=0)sqlite3_finalize(rows);
+            if(dirs!=0)sqlite3_finalize(dirs);
+            try{Exec("ROLLBACK;");}catch{}
         }
-        return hits.ToArray();
     }
 }
 

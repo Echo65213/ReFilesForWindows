@@ -12,7 +12,7 @@ internal sealed partial class DirectoryIndex : IDisposable
     [DllImport(Sqlite,CallingConvention=CallingConvention.Cdecl)]
     static extern int sqlite3_open_v2([MarshalAs(UnmanagedType.LPUTF8Str)] string name,out IntPtr db,int flags,IntPtr vfs);
     [DllImport(Sqlite,CallingConvention=CallingConvention.Cdecl)]
-    static extern int sqlite3_close(IntPtr db);
+    static extern int sqlite3_close_v2(IntPtr db);
     [DllImport(Sqlite,CallingConvention=CallingConvention.Cdecl)]
     static extern int sqlite3_exec(IntPtr db,string sql,IntPtr callback,IntPtr arg,IntPtr error);
     [DllImport(Sqlite,CallingConvention=CallingConvention.Cdecl)]
@@ -112,15 +112,24 @@ internal sealed partial class DirectoryIndex : IDisposable
     void Exec(string sql)=>Check(sqlite3_exec(db,sql,0,0,0));
     IntPtr Bind(string sql,object[] values,bool cache=true)
     {
-        if(!commands.TryGetValue(sql,out var stmt)||!cache){
+        IntPtr stmt;
+        bool created=false;
+        if(!cache||!commands.TryGetValue(sql,out stmt)){
             Check(sqlite3_prepare_v2(db,sql,-1,out stmt,0));
+            created=true;
             if(cache)commands.Add(sql,stmt);
         }
-        for(int i=0;i<values.Length;i++){
-            if(values[i] is string text)Check(sqlite3_bind_text(stmt,i+1,text,-1,-1));
-            else Check(sqlite3_bind_int64(stmt,i+1,Convert.ToInt64(values[i])));
+        try{
+            for(int i=0;i<values.Length;i++){
+                if(values[i] is string text)Check(sqlite3_bind_text(stmt,i+1,text,-1,-1));
+                else Check(sqlite3_bind_int64(stmt,i+1,Convert.ToInt64(values[i])));
+            }
+            return stmt;
+        }catch{
+            if(created&&!cache)sqlite3_finalize(stmt);
+            else sqlite3_reset(stmt);
+            throw;
         }
-        return stmt;
     }
     bool Row(IntPtr stmt)
     {
@@ -369,11 +378,11 @@ internal sealed partial class DirectoryIndex : IDisposable
     public void ClearPending()=>File.Delete(Pending(target));
     public void Dispose()
     {
-        try{log?.Dispose();}
+        try{log?.Dispose();log=null;}
         finally{
             foreach(var stmt in commands.Values)sqlite3_finalize(stmt);
             commands.Clear();
-            if(db!=0)sqlite3_close(db);
+            if(db!=0)sqlite3_close_v2(db);
             db=0;
         }
     }

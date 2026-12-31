@@ -17,6 +17,7 @@ public sealed class ShadowSet : IDisposable
     const int EAccessDenied=unchecked((int)0x80070005);
     const int VssSAsyncPending=0x00042309;
     const int VssSAsyncFinished=0x0004230A;
+    const int VssSAsyncCancelled=0x0004230B;
     const int VssCtxBackup=0;
     const int VssBtCopy=5;
     const int VssObjectSnapshotSet=2;
@@ -78,6 +79,7 @@ public sealed class ShadowSet : IDisposable
     delegate int FnQueryStatus(IntPtr self,out int hrResult,IntPtr reserved);
 
     readonly Dictionary<string,string> volumes;
+    readonly int ownerThread;
     IntPtr backup;
     Guid setId;
     bool comInit,writersGathered,prepared,completed,disposed;
@@ -85,14 +87,18 @@ public sealed class ShadowSet : IDisposable
     internal ShadowSet(Dictionary<string,string> mappings)
     {
         volumes=new Dictionary<string,string>(mappings,StringComparer.OrdinalIgnoreCase);
+        GC.SuppressFinalize(this);
     }
 
     ShadowSet(IntPtr backup,bool comInit)
     {
         this.backup=backup;
         this.comInit=comInit;
+        ownerThread=Environment.CurrentManagedThreadId;
         volumes=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
     }
+
+    ~ShadowSet()=>Dispose();
 
     public static bool IsElevated=>IsUserAnAdmin();
 
@@ -194,6 +200,7 @@ public sealed class ShadowSet : IDisposable
     {
         if(disposed)return;
         disposed=true;
+        GC.SuppressFinalize(this);
         try{
             if(backup!=IntPtr.Zero){
                 if(prepared&&!completed){
@@ -212,8 +219,8 @@ public sealed class ShadowSet : IDisposable
             }
         }finally{
             if(comInit){
-                CoUninitialize();
                 comInit=false;
+                if(Environment.CurrentManagedThreadId==ownerThread)CoUninitialize();
             }
         }
     }
@@ -237,15 +244,22 @@ public sealed class ShadowSet : IDisposable
             var wait=Slot<FnWait>(asyncPtr,4);
             var query=Slot<FnQueryStatus>(asyncPtr,5);
             var cancel=Slot<FnNoArg>(asyncPtr,3);
+            var deadline=Environment.TickCount64+300_000;
             while(true){
                 if(token.IsCancellationRequested){
                     try{cancel(asyncPtr);}catch{}
                     token.ThrowIfCancellationRequested();
                 }
+                if(Environment.TickCount64>deadline){
+                    try{cancel(asyncPtr);}catch{}
+                    throw new IOException($"卷影快照（VSS）{step}超时，已取消操作。");
+                }
                 CheckVss(wait(asyncPtr,250),step);
                 CheckVss(query(asyncPtr,out int status,IntPtr.Zero),step);
                 if(status==VssSAsyncPending)continue;
                 if(status is 0 or VssSAsyncFinished)return;
+                if(status==VssSAsyncCancelled)throw new IOException($"卷影快照（VSS）{step}被系统取消（0x{status:X8}）。");
+                if(status>0)throw new IOException($"卷影快照（VSS）{step}返回异常状态（0x{status:X8}）。");
                 CheckVss(status,step);
             }
         }finally{

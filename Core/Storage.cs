@@ -79,7 +79,11 @@ public static class Storage
     public static SafeFileHandle Open(string path,bool pin=false)
     {
         var h=CreateFileW(path,128,pin?3u:7u,IntPtr.Zero,3,0x02200000,IntPtr.Zero);
-        if(h.IsInvalid)throw Error(path);
+        if(h.IsInvalid){
+            var ex=Error(path);
+            h.Dispose();
+            throw ex;
+        }
         return h;
     }
     public static (string Id,long Change,uint Links) Stat(SafeFileHandle h)
@@ -112,7 +116,7 @@ public static class Storage
     {
         List<StreamPart>? parts=null;
         var handle=FindFirstStreamW(path,0,out var stream,0);
-        if(handle==-1)throw Error(path);
+        if(handle==new IntPtr(-1)||handle==IntPtr.Zero)throw Error(path);
         try{
             do{
                 if(stream.Name=="::$DATA")continue;
@@ -185,8 +189,13 @@ public static class Storage
             if(lines.Length>600){
                 var kept=lines[^500..];
                 var tmp=path+"."+Guid.NewGuid().ToString("N");
-                File.WriteAllLines(tmp,kept);
-                File.Replace(tmp,path,null);
+                try{
+                    File.WriteAllLines(tmp,kept);
+                    File.Replace(tmp,path,null);
+                }catch{
+                    if(File.Exists(tmp))try{File.Delete(tmp);}catch{}
+                    throw;
+                }
             }
         }
     }

@@ -6,7 +6,7 @@
 
 ReFilesForWindows 是一款 Windows 10 / 11 本地文件夹备份工具。把工作文档、照片和项目目录备份到另一块磁盘后，你可以沿时间轴浏览过去的文件夹，也可以只凭文件名查找旧版本。选中的版本会复制到独立目录，当前文件保持原样。
 
-**0.3.0 开发版** · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · SQLite · [MIT](LICENSE)
+**0.4.0 开发版** · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · SQLite · [MIT](LICENSE)
 
 [第一次备份](#第一次备份) · [找回旧版本](#找回旧版本) · [全局搜索](#全局搜索) · [空间管理](#空间管理) · [从源码运行与打包](#从源码运行与打包)
 
@@ -30,7 +30,7 @@ ReFilesForWindows 是一款 Windows 10 / 11 本地文件夹备份工具。把工
 
 ## 第一次备份
 
-运行环境为 **Windows 10（1809 及以上）或 Windows 11 x64**（当前主要在 Windows 11 x64 上完成实测）。发布包提供**中文标准安装版**（`ReFilesForWindows-0.3.0-安装版.exe`）与**免安装绿色单文件版**（`ReFilesForWindows-0.3.0-免安装版.exe`），均内置 .NET 10 运行时，下载后直接运行，无需额外安装 .NET Desktop Runtime。如果下载的是源码，请先按[构建与打包步骤](#从源码运行与打包)生成 EXE。
+运行环境为 **Windows 10（1809 及以上）或 Windows 11 x64**（当前主要在 Windows 11 x64 上完成实测）。发布包提供**中文标准安装版**（`ReFilesForWindows-0.4.0-安装版.exe`）与**免安装绿色单文件版**（`ReFilesForWindows-0.4.0-免安装版.exe`），均内置 .NET 10 运行时，下载后直接运行，无需额外安装 .NET Desktop Runtime。如果下载的是源码，请先按[构建与打包步骤](#从源码运行与打包)生成 EXE。
 
 1. **添加或移出来源。** 打开「设置」，在左侧「备份来源」面板点击「＋ 添加文件夹」，例如选择 `D:\文档` 和 `D:\照片`（支持一次多选添加、多选移除或按 `Delete` 删除）。各来源目录不要互相包含。移出来源只会停止后续备份、保留历史版本，主窗口中已停备目录会自动置底并可一键隐藏。
 2. **选择目标与计划。** 在设置右侧选择另一块物理磁盘上的专用 NTFS 空目录（例如 `E:\ReFiles`），并设置频率、性能模式、空间上限、排除规则（支持一键填入临时下载/编译缓存常用预设）及是否启用 VSS。目标目录需与各来源互不包含。
@@ -130,11 +130,11 @@ winget install JRSoftware.InnoSetup
 ./build.ps1 -Test -Installer
 
 # 3. 直接运行免安装单文件 EXE
-./artifacts/ReFilesForWindows-0.3.0-免安装版.exe
+./artifacts/ReFilesForWindows-0.4.0-免安装版.exe
 ```
 
-- **免安装绿色单文件版**：`artifacts/ReFilesForWindows-0.3.0-免安装版.exe`，拷贝到任意 Windows 10 (1809+) / 11 x64 电脑双击即可运行，**无需安装 .NET 运行时**。升级覆盖免安装版前，请先在任务栏右下角托盘右键退出正在运行的旧程序。
-- **中文标准安装版**：`artifacts/ReFilesForWindows-0.3.0-安装版.exe`，普通用户无需安装 .NET 或 Inno Setup，双击安装包即可完成安装；支持自定义安装目录、桌面与开始菜单快捷方式、控制面板标准卸载、升级覆盖自动关闭旧进程，卸载时自动清理开机自启项并**保留用户的历史备份数据**。每次推送到 GitHub 后，GitHub Actions 也会自动跑完回归测试并生成上述两份安装包供直接下载。
+- **免安装绿色单文件版**：`artifacts/ReFilesForWindows-0.4.0-免安装版.exe`，拷贝到任意 Windows 10 (1809+) / 11 x64 电脑双击即可运行，**无需安装 .NET 运行时**。升级覆盖免安装版前，请先在任务栏右下角托盘右键退出正在运行的旧程序。
+- **中文标准安装版**：`artifacts/ReFilesForWindows-0.4.0-安装版.exe`，普通用户无需安装 .NET 或 Inno Setup，双击安装包即可完成安装；支持自定义安装目录、桌面与开始菜单快捷方式、控制面板标准卸载、升级覆盖自动关闭旧进程，卸载时自动清理开机自启项并**保留用户的历史备份数据**。每次推送到 GitHub 后，GitHub Actions 也会自动跑完回归测试并生成上述两份安装包供直接下载。
 - 如果本机已安装 `.NET 10 Desktop Runtime x64`、只想打约 1 MB 的轻量依赖版，可运行 `./build.ps1 -FrameworkDependent`。
 - SQLite 使用 Windows 自带的 `winsqlite3.dll`，项目无任何第三方 NuGet 依赖。
 

@@ -1,6 +1,6 @@
 ﻿; ReFilesForWindows Inno Setup 6 中文安装脚本
 #ifndef AppVersion
-  #define AppVersion "0.3.0"
+  #define AppVersion "0.4.0"
 #endif
 #ifndef StageDir
   #define StageDir "..\artifacts\.installer-stage"

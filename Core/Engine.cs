@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
@@ -14,7 +15,8 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         public bool Missing {get;}=missing;
     }
 
-    readonly byte[] buffer=new byte[1024*1024];
+    const int BufferSize=1024*1024;
+    byte[] buffer=[];
     readonly Stopwatch timer=Stopwatch.StartNew();
     readonly List<BackupIssue> lastIssues=[];
     long next,refresh,pressure,copied,linked,carried,skipped,written;
@@ -131,9 +133,9 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         while(true){
             int count;
             if(sourceInput){
-                try{count=input.Read(buffer);}
+                try{count=input.Read(buffer,0,BufferSize);}
                 catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){throw ClassifySourceError(ex,file);}
-            }else count=input.Read(buffer);
+            }else count=input.Read(buffer,0,BufferSize);
             if(count<=0)break;
             Limit(Path.GetFileName(file),count,input.Position,input.Length);
             output?.Write(buffer,0,count);
@@ -159,6 +161,13 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
     }
 
     public Snapshot Backup(Plan p)
+    {
+        buffer=ArrayPool<byte>.Shared.Rent(BufferSize);
+        try{return BackupCore(p);}
+        finally{ArrayPool<byte>.Shared.Return(buffer);buffer=[];}
+    }
+
+    Snapshot BackupCore(Plan p)
     {
         preference=p.Speed;
         lastIssues.Clear();
@@ -268,25 +277,32 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                     }
                 }
                 var visited=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                IEnumerable<FileSystemInfo> items;
+                IEnumerator<FileSystemInfo> enumerator;
                 try{
-                    items=new DirectoryInfo(readDir).EnumerateFileSystemInfos().ToArray();
+                    enumerator=new DirectoryInfo(readDir).EnumerateFileSystemInfos().GetEnumerator();
                 }catch(Exception ex) when(depth>0&&IsMissingError(ex)&&!Directory.Exists(readDir)){
                     return;
                 }
-                foreach(var f in items){
-                    Limit(f.Name);
-                    if(!visited.Add(f.Name))continue;
-                    bool isDir=f is DirectoryInfo;
-                    if(IsExcluded(f.Name,isDir,p.Excludes))continue;
-                    if(isDir){
-                        Name(f.Name);
-                        if(f.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                            throw new IOException("不支持链接或联接目录："+Path.Combine(logicalDir,f.Name));
-                        Walk(Path.Combine(logicalDir,f.Name),folder.Index,f.Name,depth+1,srcAlias);
-                        continue;
+                using(enumerator){
+                    while(true){
+                        bool hasNext;
+                        try{hasNext=enumerator.MoveNext();}
+                        catch(Exception ex) when(depth>0&&IsMissingError(ex)&&!Directory.Exists(readDir)){break;}
+                        if(!hasNext)break;
+                        var f=enumerator.Current;
+                        Limit(f.Name);
+                        if(!visited.Add(f.Name))continue;
+                        bool isDir=f is DirectoryInfo;
+                        if(IsExcluded(f.Name,isDir,p.Excludes))continue;
+                        if(isDir){
+                            Name(f.Name);
+                            if(f.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                                throw new IOException("不支持链接或联接目录："+Path.Combine(logicalDir,f.Name));
+                            Walk(Path.Combine(logicalDir,f.Name),folder.Index,f.Name,depth+1,srcAlias);
+                            continue;
+                        }
+                        BackupFile(logicalDir,readDir,folder.Index,f.Name,srcAlias);
                     }
-                    BackupFile(logicalDir,readDir,folder.Index,f.Name,srcAlias);
                 }
             }
         }
@@ -391,6 +407,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                         continue;
                     }
                     if(!File.Exists(readPath)&&!Directory.Exists(readPath))return;
+                    DiscardResumeCache(p.Target,logicalPath);
                     RecordIsolated(folderIndex,fileName,logicalPath,srcAlias,ex.Kind,ex.Message,prior,priorRow);
                     return;
                 }
@@ -420,6 +437,13 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
     }
 
     public (int Done,int Skipped) Export(Plan current,Snapshot s,string[] path,Entry[] selected,string? output,bool keepBoth=false)
+    {
+        buffer=ArrayPool<byte>.Shared.Rent(BufferSize);
+        try{return ExportCore(current,s,path,selected,output,keepBoth);}
+        finally{ArrayPool<byte>.Shared.Return(buffer);buffer=[];}
+    }
+
+    (int Done,int Skipped) ExportCore(Plan current,Snapshot s,string[] path,Entry[] selected,string? output,bool keepBoth=false)
     {
         preference=current.Speed;
         CheckRepo(current);
