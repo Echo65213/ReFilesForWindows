@@ -134,7 +134,7 @@
    <TextBlock x:Name="Status" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource FgMuted}" Margin="0,0,10,0"/>
   </DockPanel>
   <TextBox DockPanel.Dock="Bottom" IsReadOnly="True" Text="{Binding SelectedItem.FullPath,ElementName=Results,Mode=OneWay}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" MaxHeight="65" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Background="Transparent" Foreground="{DynamicResource FgMuted}" FontSize="12" BorderThickness="0" Padding="2,4" Margin="0,8,0,0"/>
-  <DataGrid x:Name="Results" local:SmoothScroll.Enable="True" PreviewKeyDown="ResultKey" PreviewMouseDoubleClick="ResultDoubleClick" PreviewMouseRightButtonDown="ResultRightClick" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
+  <DataGrid x:Name="Results" local:SmoothScroll.Enable="True" ScrollViewer.CanContentScroll="False" PreviewKeyDown="ResultKey" PreviewMouseDoubleClick="ResultDoubleClick" PreviewMouseRightButtonDown="ResultRightClick" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
     GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource DividerBrush}" RowHeight="38" ColumnHeaderHeight="36" CanUserSortColumns="False"
     BorderBrush="{DynamicResource BorderControl}" Background="{DynamicResource BgSurface}" RowBackground="{DynamicResource BgSurface}" Foreground="{DynamicResource FgPrimary}" SelectionChanged="SelectionChanged">
    <DataGrid.ContextMenu>

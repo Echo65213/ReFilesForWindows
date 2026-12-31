@@ -193,6 +193,7 @@ partial class LogWindow : Window
         try{
             var items=await Task.Run(()=>Issues(plan,run.SnapshotId));
             if(seq!=issuesSeq)return;
+            ScrollViewer.SetCanContentScroll(IssuesGrid,items.Length>200);
             IssuesGrid.ItemsSource=items;
             IssueEmpty.Text=items.Length==0?T("该时间点没有异常明细记录","No issue details recorded for this snapshot"):"";
             if(items.Length>0)IssuesGrid.ScrollIntoView(items[0]);

@@ -52,7 +52,7 @@
    </Grid.RowDefinitions>
    <DockPanel Grid.Row="0">
     <TextBlock x:Name="RunsHeading" DockPanel.Dock="Top" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource FgSecondary}" Margin="0,0,0,6"/>
-    <DataGrid x:Name="Runs" local:SmoothScroll.Enable="True" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
+    <DataGrid x:Name="Runs" local:SmoothScroll.Enable="True" ScrollViewer.CanContentScroll="False" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
               GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource DividerBrush}" RowHeight="34" ColumnHeaderHeight="34"
               CanUserSortColumns="False" BorderBrush="{DynamicResource BorderControl}" Background="{DynamicResource BgSurface}" RowBackground="{DynamicResource BgSurface}" Foreground="{DynamicResource FgPrimary}"
               ScrollViewer.HorizontalScrollBarVisibility="Auto" SelectionChanged="RunSelected">
@@ -86,7 +86,7 @@
    <DockPanel Grid.Row="2">
     <TextBlock x:Name="IssueHeading" DockPanel.Dock="Top" Text="异常文件明细" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource FgSecondary}" Margin="0,2,0,6"/>
     <Grid>
-     <DataGrid x:Name="IssuesGrid" local:SmoothScroll.Enable="True" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
+     <DataGrid x:Name="IssuesGrid" local:SmoothScroll.Enable="True" ScrollViewer.CanContentScroll="False" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
                GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource DividerBrush}" RowHeight="36" ColumnHeaderHeight="34"
                CanUserSortColumns="False" BorderBrush="{DynamicResource BorderControl}" Background="{DynamicResource BgSurface}" RowBackground="{DynamicResource BgSurface}" Foreground="{DynamicResource FgPrimary}"
                ScrollViewer.HorizontalScrollBarVisibility="Auto" SelectionChanged="IssueSelected">
@@ -109,7 +109,7 @@
        <DataGridTextColumn x:Name="ColReason" Header="原因详情" Binding="{Binding Reason}" ElementStyle="{StaticResource EllipsisCellText}" Width="1.4*" MinWidth="190"/>
       </DataGrid.Columns>
      </DataGrid>
-     <TextBlock x:Name="IssueEmpty" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource FgMuted}" Margin="16"/>
+     <TextBlock x:Name="IssueEmpty" IsHitTestVisible="False" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource FgMuted}" Margin="16"/>
     </Grid>
    </DockPanel>
   </Grid>

@@ -6,7 +6,7 @@
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
 try {
-    $version = '0.9.4'
+    $version = '0.9.5'
     $dotnet = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'
     if (!(Test-Path $dotnet)) { throw '需要安装 .NET 10 SDK x64' }
     $env:MSBuildEnableWorkloadResolver='false'

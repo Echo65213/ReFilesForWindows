@@ -68,7 +68,9 @@
   <Setter Property="BorderThickness" Value="0"/>
   <Setter Property="Background" Value="Transparent"/>
   <Setter Property="Foreground" Value="{DynamicResource FgPrimary}"/>
+  <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
   <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+  <Setter Property="ScrollViewer.CanContentScroll" Value="False"/>
   <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/>
   <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
   <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/>
@@ -279,7 +281,7 @@
       </ContextMenu>
      </ListBox.ContextMenu>
      <ListBox.ItemTemplate><DataTemplate>
-      <Grid Background="Transparent" MinHeight="34">
+      <Grid Background="Transparent" Height="34">
        <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition/><ColumnDefinition Width="138"/><ColumnDefinition Width="84"/></Grid.ColumnDefinitions>
        <CheckBox HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Padding="0" Background="Transparent" ClickMode="Press" Focusable="False" IsChecked="{Binding IsChecked, Mode=TwoWay}" Click="FileCheckClick"/>
        <DockPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
@@ -297,7 +299,7 @@
       </Grid>
      </DataTemplate></ListBox.ItemTemplate>
     </ListBox>
-    <TextBlock x:Name="Empty" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource FgMuted}" Margin="16"/>
+    <TextBlock x:Name="Empty" IsHitTestVisible="False" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource FgMuted}" Margin="16"/>
    </Grid>
   </DockPanel>
  </Border>

@@ -574,6 +574,7 @@ partial class MainWindow : Window
             Next.IsEnabled=data.Length>PageSize;
             Prev.IsEnabled=page>0;
             rows=data.Take(PageSize).Select(e=>new FileRow(e)).ToArray();
+            ScrollViewer.SetCanContentScroll(Files,rows.Length>200);
             Files.ItemsSource=rows;
             if(!string.IsNullOrEmpty(locateName)&&
                rows.FirstOrDefault(x=>string.Equals(x.Name,locateName,StringComparison.Ordinal)) is FileRow located){
