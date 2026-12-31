@@ -21,6 +21,22 @@ var second=Job().Backup(p);
 Check(second.Copied==2&&second.Linked==1&&second.Written==6,"同长同修改时间，删除和新增");
 var third=Job().Backup(p);
 Check(third.Linked==3&&third.Written==0,"无变化");
+var searchPlan=Configure(Dir("搜索仓库"),[Dir("来源甲"),Dir("来源乙")],0,20,false);
+var fileA=Path.Combine(Dir(@"来源甲\子目录"),"a.txt");
+var fileB=Path.Combine(Dir("来源乙"),"A.txt");
+File.WriteAllText(fileA,"早上");
+File.WriteAllText(fileB,"另一份");
+var searchEarly=Job().Backup(searchPlan);
+File.WriteAllText(fileA,"下午修改");
+File.Delete(fileB);
+Job().Backup(searchPlan);
+var latest=Job().Backup(searchPlan);
+var hits=SearchHistory(searchPlan,"a.txt",true,0,100,default);
+Check(hits.Length==4&&hits[0].Snapshot.Id==latest.Id&&hits.Count(h=>h.FullPath==fileA)==3&&hits.Single(h=>h.FullPath==fileB).Snapshot.Id==searchEarly.Id,"跨来源、子目录和全部时间点，含已删除及未变化文件");
+var oldHit=hits.Single(h=>h.Snapshot.Id==searchEarly.Id&&h.FullPath==fileA);
+var searchOut=Dir("搜索导出");
+Check(Job().Export(searchPlan,oldHit.Snapshot,oldHit.Parts,[oldHit.Item],searchOut)==(1,0)&&File.ReadAllText(Path.Combine(searchOut,"a.txt"))=="早上","按搜索结果复制指定历史版本");
+Check(SearchHistory(searchPlan,".txt",false,2,2,default).Select(x=>x.FullPath).SequenceEqual(hits.Skip(2).Select(x=>x.FullPath))&&SearchHistory(searchPlan,".txt",true,0,2,default).Length==0&&SearchHistory(searchPlan,"%",false,0,2,default).Length==0,"全局搜索分页、完整匹配和特殊字符");
 string At(Snapshot s,string path){
     var e=Top(s);
     foreach(var part in path.Split('\\')){

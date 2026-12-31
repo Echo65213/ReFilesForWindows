@@ -25,6 +25,10 @@
  <DockPanel DockPanel.Dock="Top" Height="59">
  <Button DockPanel.Dock="Right" VerticalAlignment="Center" x:Name="Setup" Click="SettingsClick" Content="⚙  设置"/>
  <TextBlock x:Name="Mode" DockPanel.Dock="Right" Foreground="#197348" VerticalAlignment="Center" Margin="0,0,20,0"/>
+ <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,20,0">
+  <TextBox x:Name="GlobalName" Width="180" Padding="7,5" VerticalContentAlignment="Center" ToolTip="输入文件名，按回车搜索所有文件夹和时间点" KeyDown="SearchKey"/>
+  <Button x:Name="SearchAll" Content="全局搜索" Click="SearchClick" Margin="6,0,0,0"/>
+ </StackPanel>
  <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Image Source="ReFilesForWindowns.png" Width="24" Height="24" Margin="6,0,10,0" RenderOptions.BitmapScalingMode="HighQuality"/><TextBlock FontWeight="SemiBold" FontSize="17" Text="ReFilesForWindowns"/></StackPanel>
  </DockPanel>
  <DockPanel DockPanel.Dock="Bottom" Margin="4,12,0,0">
@@ -63,7 +67,7 @@
  <DockPanel DockPanel.Dock="Top" Margin="3,0,4,12">
  <Button DockPanel.Dock="Left" x:Name="Up" Click="UpClick" Padding="9,4" Content="↑" ToolTip="返回上一级"/>
  <TextBox DockPanel.Dock="Right" x:Name="Filter" Width="150" Padding="7,5" VerticalContentAlignment="Center" ToolTip="搜索当前文件夹" TextChanged="FilterChanged"/>
- <TextBlock DockPanel.Dock="Right" Text="搜索  " VerticalAlignment="Center" Foreground="#586776"/>
+ <TextBlock DockPanel.Dock="Right" Text="当前筛选  " VerticalAlignment="Center" Foreground="#586776"/>
  <TextBlock x:Name="Crumb" TextTrimming="CharacterEllipsis" Margin="10,0" VerticalAlignment="Center"/>
  </DockPanel>
  <DockPanel DockPanel.Dock="Bottom" Margin="5,10,5,2"><StackPanel DockPanel.Dock="Right" Orientation="Horizontal">

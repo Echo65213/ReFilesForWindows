@@ -124,7 +124,7 @@ sealed class Program : Application
             return engine.CacheWarning??$"完成 · 写入 {s.Written/1048576d:N1} MiB · 续传复用 {engine.ResumedBytes/1048576d:N1} MiB · 复用 {s.Linked:N0} 个 · 清理 {engine.RemovedSnapshots} 个时间点";
         },true);
     }
-    public async void Execute(Func<Engine,string> job,bool backup=false)
+    public async void Execute(Func<Engine,string> job,bool backup=false,string? copyDestination=null)
     {
         if(Busy||Paused)return;
         alarm.Stop();
@@ -133,9 +133,11 @@ sealed class Program : Application
         Changed?.Invoke();
         var progress=new Progress<string>(name=>{if(Busy){Message="正在处理  ·  "+name;Changed?.Invoke();}});
         var engine=new Engine(cancel.Token,((IProgress<string>)progress).Report,()=>Paused);
+        string? copySummary=null;
         try{
             Message=await Task.Run(()=>job(engine));
             if(backup)failures=0;
+            if(copyDestination!=null)copySummary=$"{Message}\n\n目标文件夹：\n{copyDestination}";
         }catch(OperationCanceledException){Message="已取消，完整快照不受影响，大文件断点保留供重试";}
         catch(Exception ex){
             if(backup)failures++;
@@ -146,6 +148,10 @@ sealed class Program : Application
             cancel.Dispose();cancel=null;
             if(exiting)Shutdown();
             else {Schedule(!backup);Changed?.Invoke();if(backup)window?.LoadHistory();}
+        }
+        if(copySummary!=null&&!exiting){
+            if(window!=null)MessageBox.Show(window,copySummary,"复制完成",MessageBoxButton.OK,MessageBoxImage.Information);
+            else tray?.ShowBalloonTip(5000,"复制完成",Message,Forms.ToolTipIcon.Info);
         }
     }
 }

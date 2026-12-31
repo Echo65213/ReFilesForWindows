@@ -32,6 +32,7 @@ partial class MainWindow : Window
     {
         Mode.Text=app.Mode;State.Text=app.Message;
         Setup.IsEnabled=!app.Busy;
+        SearchAll.IsEnabled=GlobalName.IsEnabled=Timeline.Items.Count>0;
         Run.Content=app.Busy?"取消任务":"立即备份";
         Run.IsEnabled=app.Busy||(!app.Paused&&app.Plan!=null);
         Pause.Content=app.Paused?"继续":"暂停";
@@ -192,11 +193,31 @@ partial class MainWindow : Window
     void CopyClick(object sender,RoutedEventArgs e)
     {
         var s=snapshot!;var p=app.Plan!;var items=Files.SelectedItems.Cast<Entry>().ToArray();var parts=path.ToArray();
+        CopyItems(p,s,parts,items);
+    }
+    void SearchKey(object sender,KeyEventArgs e)
+    {
+        if(e.Key==Key.Enter){e.Handled=true;SearchClick(sender,e);}
+    }
+    void SearchClick(object sender,RoutedEventArgs e)
+    {
+        if(app.Plan is not Plan p)return;
+        var dialog=new SearchDialog(p,GlobalName.Text){Owner=this};
+        if(dialog.ShowDialog()==true&&dialog.Selected is SearchHit hit)
+            CopyItems(p,hit.Snapshot,hit.Parts,[hit.Item]);
+        GlobalName.Text=dialog.Keyword.Text;
+    }
+    void CopyItems(Plan p,Snapshot s,string[] parts,Entry[] items)
+    {
+        if(app.Busy||app.Paused){MessageBox.Show(this,"请等待当前任务完成或恢复运行后再复制。");return;}
         var picker=new Microsoft.Win32.OpenFolderDialog{Title="选择独立的复制目标文件夹"};
         if(picker.ShowDialog(this)!=true)return;
         var dest=picker.FolderName;
         var choice=MessageBox.Show(this,$"从 {s.Label} 复制 {items.Length} 项到：\n{dest}\n\n遇到同名项，是否保留两份？\n选择“否”将跳过同名项。","复制到其他位置",MessageBoxButton.YesNoCancel,MessageBoxImage.Question,MessageBoxResult.No);
         if(choice==MessageBoxResult.Cancel)return;
-        app.Execute(engine=>{var result=engine.Export(p,s,parts,items,dest,choice==MessageBoxResult.Yes);return $"已复制 {result.Done} 项，跳过 {result.Skipped} 项";});
+        app.Execute(engine=>{
+            var result=engine.Export(p,s,parts,items,dest,choice==MessageBoxResult.Yes);
+            return $"已复制 {result.Done} 项，跳过 {result.Skipped} 项";
+        },copyDestination:dest);
     }
 }
