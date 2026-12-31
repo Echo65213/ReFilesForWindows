@@ -74,11 +74,24 @@ sealed class Program : Application
         instanceGate.Dispose();
         instanceGate=null;
     }
+    string DescribeSchedule()
+    {
+        if(Plan==null)return T("请先在设置中添加来源和备份位置","Open Settings to add source folders and a backup location");
+        if(Paused)return T("自动备份已暂停","Automatic backup paused");
+        return Plan.Minutes switch{
+            0=>T("当前为手动备份模式","Manual backup mode"),
+            15=>T("自动备份已开启 · 每 15 分钟","Auto backup active · Every 15 min"),
+            30=>T("自动备份已开启 · 每 30 分钟","Auto backup active · Every 30 min"),
+            60=>T("自动备份已开启 · 每小时","Auto backup active · Hourly"),
+            1440=>T($"自动备份已开启 · 每天 {Plan.Hour:00}:00",$"Auto backup active · Daily at {Plan.Hour:00}:00"),
+            _=>T("自动备份已开启","Auto backup active")
+        };
+    }
     void SetIdleStatus(string key)
     {
         idleStatusKey=key;
         Message=key switch{
-            "loaded"=>T("已加载计划","Plan loaded"),
+            "loaded"=>DescribeSchedule(),
             "saved"=>T("设置已保存","Settings saved"),
             _=>T("请先在设置中添加来源和备份位置","Open Settings to add source folders and a backup location")
         };
@@ -192,6 +205,7 @@ sealed class Program : Application
             if(Paused)File.Delete(PauseFile);else File.WriteAllText(PauseFile,"1");
             Paused=!Paused;
             if(Paused)alarm.Stop();else Schedule();
+            if(!Busy&&idleStatusKey is "loaded" or "saved")SetIdleStatus("loaded");
             Changed?.Invoke();
         }catch(Exception ex){MessageBox.Show(ex.Message);}
     }

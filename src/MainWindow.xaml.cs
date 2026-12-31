@@ -26,7 +26,9 @@ partial class MainWindow : Window
             :Source.Path;
     }
     static readonly SolidColorBrush ModeBusyBrush=Freeze(new SolidColorBrush(Color.FromRgb(0,103,192)));
-    static readonly SolidColorBrush ModeIdleBrush=Freeze(new SolidColorBrush(Color.FromRgb(25,115,72)));
+    static readonly SolidColorBrush ModeIdleBrush=Freeze(new SolidColorBrush(Color.FromRgb(25,135,84)));
+    static readonly SolidColorBrush ModePausedBrush=Freeze(new SolidColorBrush(Color.FromRgb(217,119,6)));
+    static readonly SolidColorBrush ModeTextBrush=Freeze(new SolidColorBrush(Color.FromRgb(60,78,99)));
     static SolidColorBrush Freeze(SolidColorBrush b){b.Freeze();return b;}
     readonly Program app;
     readonly System.Windows.Threading.DispatcherTimer toastTimer=new(){Interval=TimeSpan.FromSeconds(5)};
@@ -207,7 +209,16 @@ partial class MainWindow : Window
     void Refresh()
     {
         Mode.Text=app.Mode;State.Text=app.Message;
-        Mode.Foreground=app.Busy?(app.Paused?Brushes.DarkOrange:ModeBusyBrush):ModeIdleBrush;
+        if(app.Paused){
+            ModeDot.Fill=ModePausedBrush;
+            Mode.Foreground=ModePausedBrush;
+        }else if(app.Busy){
+            ModeDot.Fill=ModeBusyBrush;
+            Mode.Foreground=ModeBusyBrush;
+        }else{
+            ModeDot.Fill=ModeIdleBrush;
+            Mode.Foreground=ModeTextBrush;
+        }
         Setup.IsEnabled=!app.Busy;
         SearchAll.IsEnabled=GlobalName.IsEnabled=allSnapshots.Length>0;
         Run.Content=T("立即备份","Back Up Now");
