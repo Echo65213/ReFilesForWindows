@@ -1,6 +1,6 @@
 # 参与开发
 
-用 Rider 或 Visual Studio 打开 `WindowsTimeMachine.slnx`。安装 .NET 10 SDK x64，在 Windows 本地 NTFS 卷上开发。`NuGet.Config` 清空了外部包源，当前构建无需第三方 NuGet 包。
+用 Rider 或 Visual Studio 打开 `WindowsTimeMachine.slnx`。安装 .NET 10 SDK x64，在 Windows 本地 NTFS 卷上开发。项目本身无第三方 NuGet 依赖，`NuGet.Config` 仅保留官方 `nuget.org` 用于 `--self-contained` 打包时拉取官方 .NET 10 运行时包。
 
 - `Core/` 负责文件扫描、复制、SQLite 索引、断点和配额。
 - `src/` 包含 WPF 界面、托盘和计划任务。
