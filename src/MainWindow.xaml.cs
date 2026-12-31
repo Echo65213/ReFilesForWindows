@@ -34,6 +34,7 @@ partial class MainWindow : Window
     static SolidColorBrush Freeze(SolidColorBrush b){b.Freeze();return b;}
     readonly Program app;
     readonly System.Windows.Threading.DispatcherTimer toastTimer=new(){Interval=TimeSpan.FromSeconds(5)};
+    readonly System.Windows.Threading.DispatcherTimer progressDelayTimer=new(){Interval=TimeSpan.FromMilliseconds(350)};
     Snapshot? snapshot;
     bool hasHistory;
     Entry[] roots=[],entries=[];
@@ -44,6 +45,7 @@ partial class MainWindow : Window
     long? lastUsedBytes;
     int request,historyPage,page,sortField;
     bool sortDesc;
+    string? pendingLocateFile;
     const int PageSize=500,HistorySize=60;
     System.Threading.CancellationTokenSource? query;
     void StopQuery(){query?.Cancel();query?.Dispose();query=null;}
@@ -54,8 +56,9 @@ partial class MainWindow : Window
         InitializeComponent();
         ApplyLanguage();
         toastTimer.Tick+=(_,_)=>{toastTimer.Stop();ToastBanner.Visibility=Visibility.Collapsed;};
+        progressDelayTimer.Tick+=(_,_)=>{progressDelayTimer.Stop();if(app.Busy)ProgressBanner.Visibility=Visibility.Visible;};
         Loaded+=(_,_)=>{app.Changed+=Refresh;L10n.LanguageChanged+=OnLanguageChanged;LoadHistory();};
-        Closed+=(_,_)=>{toastTimer.Stop();request++;StopQuery();app.Changed-=Refresh;L10n.LanguageChanged-=OnLanguageChanged;};
+        Closed+=(_,_)=>{toastTimer.Stop();progressDelayTimer.Stop();request++;StopQuery();app.Changed-=Refresh;L10n.LanguageChanged-=OnLanguageChanged;};
     }
     static bool SameSource(Source a,Source b)=>
         (!string.IsNullOrEmpty(a.Identity)&&!string.IsNullOrEmpty(b.Identity)&&a.Identity==b.Identity)||
@@ -101,7 +104,7 @@ partial class MainWindow : Window
         Setup.Content=T("⚙  设置","⚙  Settings");
         SearchAll.Content=T("全局搜索","Search All");
         GlobalName.Tag=T("搜索所有备份文件夹和时间点中的文件名…","Search filenames across all folders and snapshots…");
-        GlobalName.ToolTip=T("输入文件名，按回车搜索所有文件夹和时间点","Type a filename and press Enter to search all folders and snapshots");
+        GlobalName.ToolTip=T("输入文件名，按回车搜索所有文件夹和时间点 (Ctrl+K)","Type a filename and press Enter to search all folders and snapshots (Ctrl+K)");
         HelpButtonText.Text=T("使用帮助","Help");
         HelpButton.ToolTip=T("使用帮助 (F1)","Help (F1)");
         AutomationProperties.SetName(HelpButton,T("使用帮助","Help"));
@@ -112,7 +115,7 @@ partial class MainWindow : Window
         LocationTitle.Text=T("备份位置","Backup Location");
         TimelineTitle.Text=T("◷   时间轴","◷   Timeline");
         OnlyChanged.Content=T("仅看有变化","Changes only");
-        OnlyChanged.ToolTip=T("隐藏无文件增删改的时间点","Hide snapshots with no file changes");
+        OnlyChanged.ToolTip=T("仅显示当前选中文件夹发生增删改或异常的时间点","Show only snapshots where the selected folder had changes or issues");
         Newer.Content=T("较新","Newer");
         Older.Content=T("较早","Older");
         MenuVerifySnapshot.Header=T("检查此时间点完整性","Verify snapshot integrity");
@@ -123,7 +126,7 @@ partial class MainWindow : Window
         Up.ToolTip=T("鼠标回退键或 Alt + ←","Mouse Back button or Alt + ←");
         FilterLabel.Text=T("当前筛选  ","Filter  ");
         Filter.Tag=T("筛选当前目录…","Filter current folder…");
-        Filter.ToolTip=T("搜索当前文件夹","Filter items in this folder");
+        Filter.ToolTip=T("筛选当前文件夹 (Ctrl+F)","Filter items in this folder (Ctrl+F)");
         Prev.Content=T("上一页","Prev");
         Next.Content=T("下一页","Next");
         All.ToolTip=T("全选本页","Select all on page");
@@ -174,13 +177,14 @@ partial class MainWindow : Window
             ?s.Start.ToLocalTime().ToString("yyyy-MM-dd   HH:mm:ss.fff")
             :s.Start.ToLocalTime().ToString("yyyy 年 M 月 d 日   HH:mm:ss.fff");
         var vss=s.UsedVss?"  ·  VSS":"";
+        var writtenText=FormatWritten(s.Written);
         Details.Text=s.Partial
             ?T(
-                $"部分文件未更新  ·  新增 {s.Copied:N0}  ·  复用 {s.Linked:N0}  ·  沿用历史 {s.Carried:N0}  ·  未能备份 {s.Skipped:N0}  ·  写入 {s.Written/1048576d:N2} MB{vss}",
-                $"Partial backup  ·  New {s.Copied:N0}  ·  Reused {s.Linked:N0}  ·  Kept {s.Carried:N0}  ·  Skipped {s.Skipped:N0}  ·  Written {s.Written/1048576d:N2} MB{vss}")
+                $"部分文件未更新  ·  新增 {s.Copied:N0}  ·  复用 {s.Linked:N0}  ·  沿用历史 {s.Carried:N0}  ·  未能备份 {s.Skipped:N0}  ·  写入 {writtenText}{vss}",
+                $"Partial backup  ·  New {s.Copied:N0}  ·  Reused {s.Linked:N0}  ·  Kept {s.Carried:N0}  ·  Skipped {s.Skipped:N0}  ·  Written {writtenText}{vss}")
             :T(
-                $"完整备份成功  ·  新增 {s.Copied:N0}  ·  复用 {s.Linked:N0}  ·  写入 {s.Written/1048576d:N2} MB{vss}",
-                $"Full backup succeeded  ·  New {s.Copied:N0}  ·  Reused {s.Linked:N0}  ·  Written {s.Written/1048576d:N2} MB{vss}");
+                $"完整备份成功  ·  新增 {s.Copied:N0}  ·  复用 {s.Linked:N0}  ·  写入 {writtenText}{vss}",
+                $"Full backup succeeded  ·  New {s.Copied:N0}  ·  Reused {s.Linked:N0}  ·  Written {writtenText}{vss}");
         ViewIssues.Visibility=s.Partial?Visibility.Visible:Visibility.Collapsed;
     }
     void RenderBreadcrumb()
@@ -233,7 +237,14 @@ partial class MainWindow : Window
         Up.IsEnabled=snapshot!=null&&roots.Length>0&&path.Count>0;
         if(app.Busy){
             ToastBanner.Visibility=Visibility.Collapsed;
-            ProgressBanner.Visibility=Visibility.Visible;
+            if(ProgressBanner.Visibility!=Visibility.Visible){
+                if(app.Paused||app.ProgressPercent!=null){
+                    progressDelayTimer.Stop();
+                    ProgressBanner.Visibility=Visibility.Visible;
+                }else if(!progressDelayTimer.IsEnabled){
+                    progressDelayTimer.Start();
+                }
+            }
             ProgressTitle.Text=app.Paused
                 ?T($"任务已暂停（{app.ActiveTask??"任务"}）",$"Task paused ({app.ActiveTask??"task"})")
                 :T($"正在执行{app.ActiveTask??"任务"}…",$"Running {app.ActiveTask??"task"}…");
@@ -252,6 +263,7 @@ partial class MainWindow : Window
                 TaskbarProgress.ProgressState=System.Windows.Shell.TaskbarItemProgressState.Indeterminate;
             }
         }else{
+            progressDelayTimer.Stop();
             ProgressBanner.Visibility=Visibility.Collapsed;
             TaskProgress.IsIndeterminate=false;
             TaskProgress.Value=0;
@@ -391,11 +403,14 @@ partial class MainWindow : Window
     async void OpenSnapshot(Snapshot s)
     {
         int seq=++request;
-        StopQuery();snapshot=s;roots=[];
+        StopQuery();
+        query=new();
+        var ct=query.Token;
+        snapshot=s;roots=[];
         RenderSnapshotHeader();
         ShowEmpty(T("正在打开…","Opening…"));
         try{
-            var data=await Task.Run(()=>Engine.Entries(Root(app.Plan!,s.Id),Engine.Top(s)).ToArray());
+            var data=await Task.Run(()=>Engine.Entries(Root(app.Plan!,s.Id),Engine.Top(s),ct).ToArray(),ct);
             if(seq!=request)return;
             roots=data;
             if(activeSource!=null){
@@ -406,7 +421,8 @@ partial class MainWindow : Window
                 }
             }
             Browse();
-        }catch(Exception ex){if(seq==request)ShowEmpty(ex.Message);}
+        }catch(OperationCanceledException) when(ct.IsCancellationRequested){}
+        catch(Exception ex){if(seq==request)ShowEmpty(ex.Message);}
     }
     void HideStoppedChanged(object sender,RoutedEventArgs e)
     {
@@ -463,19 +479,37 @@ partial class MainWindow : Window
         var filter=Filter.Text;
         int sort=sortField;
         bool descending=sortDesc;
-        int offset=page*PageSize;
+        string? locateName=pendingLocateFile;
+        pendingLocateFile=null;
+        int targetPage=page;
         ShowEmpty(T("读取中…","Loading…"));
 
         try{
             if(debounce)await Task.Delay(250,ct);
-            var data=await Task.Run(()=>Engine.ListFolder(plan,selected,parts,ct,offset,
-                PageSize+1,filter,sort,descending).ToArray(),ct);
+            var (resolvedPage,data)=await Task.Run(()=>{
+                int pIndex=targetPage;
+                if(!string.IsNullOrEmpty(locateName)){
+                    int idx=Engine.FindEntryOffset(plan,selected,parts,locateName,ct,filter,sort,descending);
+                    if(idx>=0)pIndex=idx/PageSize;
+                }
+                int offset=pIndex*PageSize;
+                var items=Engine.ListFolder(plan,selected,parts,ct,offset,PageSize+1,filter,sort,descending).ToArray();
+                return (pIndex,items);
+            },ct);
             if(seq!=request)return;
+            page=resolvedPage;
             Next.IsEnabled=data.Length>PageSize;
             Prev.IsEnabled=page>0;
             entries=data.Take(PageSize).ToArray();
             Files.ItemsSource=entries;
-            if(entries.Length>0)Files.ScrollIntoView(entries[0]);
+            if(!string.IsNullOrEmpty(locateName)&&
+               entries.FirstOrDefault(x=>string.Equals(x.Name,locateName,StringComparison.Ordinal)) is Entry located){
+                Files.SelectedItems.Clear();
+                Files.SelectedItems.Add(located);
+                Files.ScrollIntoView(located);
+            }else if(entries.Length>0){
+                Files.ScrollIntoView(entries[0]);
+            }
             Empty.Text=entries.Length==0?T("当前没有匹配项目","No matching items"):"";
             Selection();
         }catch(OperationCanceledException) when(ct.IsCancellationRequested){}
@@ -510,17 +544,37 @@ partial class MainWindow : Window
         }
         Browse();
     }
-    void OpenFolder(object sender,MouseButtonEventArgs e)
+    static bool HasVisualAncestor<T>(DependencyObject? obj) where T : DependencyObject
     {
-        if(((FrameworkElement)sender).DataContext is Entry {Folder:true} entry){e.Handled=true;Enter(entry);}
+        while(obj!=null){
+            if(obj is T)return true;
+            obj=VisualTreeHelper.GetParent(obj);
+        }
+        return false;
     }
-    void FileRowClick(object sender,MouseButtonEventArgs e)
+    void FileCheckBoxClick(object sender,MouseButtonEventArgs e)
     {
-        var row=(Grid)sender;
-        if(e.ClickCount!=2||e.GetPosition(row).X<row.ColumnDefinitions[0].ActualWidth||
-           row.DataContext is not Entry {Folder:false} item)return;
+        if(FindListBoxItem(sender as DependencyObject) is not ListBoxItem item)return;
+        item.IsSelected=!item.IsSelected;
         e.Handled=true;
-        OpenItem(item);
+    }
+    void FilesLeftClick(object sender,MouseButtonEventArgs e)
+    {
+        var source=e.OriginalSource as DependencyObject;
+        if(HasVisualAncestor<CheckBox>(source)||HasVisualAncestor<System.Windows.Controls.Primitives.ScrollBar>(source))return;
+        var item=FindListBoxItem(source);
+        if(item==null){
+            if(Keyboard.Modifiers==ModifierKeys.None)Files.UnselectAll();
+            return;
+        }
+        if(e.ClickCount==2&&item.DataContext is Entry entry){
+            if(Files.SelectedItems.Count!=1||!item.IsSelected){
+                Files.SelectedItems.Clear();
+                item.IsSelected=true;
+            }
+            e.Handled=true;
+            OpenItem(entry);
+        }
     }
     static ListBoxItem? FindListBoxItem(DependencyObject? obj)
     {
@@ -556,17 +610,16 @@ partial class MainWindow : Window
         if(item.Folder){Enter(item);return;}
         if(snapshot!=null&&app.Plan!=null)OpenVersion(app.Plan,snapshot,path.ToArray(),item);
     }
-    void OpenVersion(Plan plan,Snapshot version,string[] parts,Entry item)
+    void OpenVersion(Plan plan,Snapshot version,string[] parts,Entry item,Window? owner=null)
     {
+        var dialogOwner=owner??this;
         if(app.Busy||app.Paused){
-            MessageBox.Show(this,T("请等待当前任务完成或恢复运行后再打开文件。","Wait for the current task to finish or resume before opening a file."));
+            MessageBox.Show(dialogOwner,T("请等待当前任务完成或恢复运行后再打开文件。","Wait for the current task to finish or resume before opening a file."));
             return;
         }
-        if(Path.GetExtension(item.Name).ToLowerInvariant() is
-            ".exe" or ".cmd" or ".bat" or ".com" or ".msi" or ".msp" or ".scr" or ".cpl" or ".hta" or
-            ".lnk" or ".url" or ".ps1" or ".reg" or ".vbs" or ".vbe" or ".js" or ".jse" or ".wsf" or ".wsh"){
-            MessageBox.Show(this,T("该文件可能运行程序。请先使用「复制到…」取回文件，再自行打开。",
-                "This file may run code. Use Copy to… and open the exported file separately."));
+        if(Engine.IsBlockedPreviewExtension(item.Name)){
+            MessageBox.Show(dialogOwner,T("该文件可能运行程序或自动挂载。请先使用「复制到…」取回文件，再自行打开。",
+                "This file may run code or mount an image. Use Copy to… and open the exported file separately."));
             return;
         }
         app.Execute(engine=>{
@@ -580,12 +633,16 @@ partial class MainWindow : Window
                 }
                 using var launched=Process.Start(start);
             }catch(Win32Exception ex) when(ex.NativeErrorCode==1155){
+                Engine.DiscardPreview(file);
                 throw new IOException(T("请先在 Windows 中为此文件类型设置默认应用，或使用「复制到…」。",
                     "Choose a default app for this file type in Windows, or use Copy to…"),ex);
+            }catch{
+                Engine.DiscardPreview(file);
+                throw;
             }
             return T($"已请求打开只读副本 · {item.Name} · 如需编辑请另存为",
                 $"Opening read-only copy · {item.Name} · Use Save As to keep edits");
-        },taskName:T("打开历史文件","Open historical file"));
+        },taskName:T("打开历史文件","Open historical file"),dialogOwner:owner);
     }
     void MenuCopyNameClick(object sender,RoutedEventArgs e)
     {
@@ -629,6 +686,23 @@ partial class MainWindow : Window
     void WindowKeyDown(object sender,KeyEventArgs e)
     {
         if(e.Key==Key.F1){e.Handled=true;if(!e.IsRepeat)ShowHelp();return;}
+        if(e.Key==Key.F5&&Keyboard.Modifiers==ModifierKeys.None){
+            e.Handled=true;
+            if(!e.IsRepeat&&!app.Busy&&app.Plan!=null)LoadHistory();
+            return;
+        }
+        if(Keyboard.Modifiers==ModifierKeys.Control&&e.Key==Key.F){
+            e.Handled=true;
+            Filter.Focus();
+            Filter.SelectAll();
+            return;
+        }
+        if((Keyboard.Modifiers==ModifierKeys.Control&&e.Key==Key.K)||
+           (Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)&&e.Key==Key.F)){
+            e.Handled=true;
+            if(GlobalName.IsEnabled){GlobalName.Focus();GlobalName.SelectAll();}
+            return;
+        }
         if(e.Key!=Key.BrowserBack&&!(e.Key==Key.System&&e.SystemKey==Key.Left&&Keyboard.Modifiers==ModifierKeys.Alt))return;
         e.Handled=true;
         if(!e.IsRepeat)ReturnTo(path.Count-1);
@@ -695,20 +769,71 @@ partial class MainWindow : Window
     void SearchClick(object sender,RoutedEventArgs e)
     {
         if(app.Plan is not Plan p)return;
-        var dialog=new SearchDialog(p,GlobalName.Text){Owner=this};
-        if(dialog.ShowDialog()==true&&dialog.Selected is SearchHit hit){
-            if(dialog.OpenRequested)OpenVersion(p,hit.Snapshot,hit.Parts,hit.Item);
-            else CopyItems(p,hit.Snapshot,hit.Parts,[hit.Item]);
+        var sourceList=currentSources.Select(s=>(s.Source,s.Stopped)).ToArray();
+        var dialog=new SearchDialog(
+            app,p,sourceList,GlobalName.Text,
+            (hit,owner)=>OpenVersion(p,hit.Snapshot,hit.Parts,hit.Item,owner),
+            (hit,owner)=>CopyItems(p,hit.Snapshot,hit.Parts,[hit.Item],owner)){Owner=this};
+        if(dialog.ShowDialog()==true&&dialog.LocateRequested&&dialog.Selected is SearchHit located){
+            LocateSearchHit(located);
         }
         GlobalName.Text=dialog.Keyword.Text;
     }
-    void CopyItems(Plan p,Snapshot s,string[] parts,Entry[] items)
+    async void LocateSearchHit(SearchHit hit)
     {
-        if(app.Busy||app.Paused){MessageBox.Show(this,T("请等待当前任务完成或恢复运行后再复制。","Please wait for the current task to finish or resume before copying."));return;}
+        if(app.Plan is not Plan plan)return;
+        var hitSrc=hit.Parts.Length>0
+            ?hit.Snapshot.Plan.Sources.FirstOrDefault(x=>string.Equals(x.Alias,hit.Parts[0],StringComparison.OrdinalIgnoreCase))
+            :null;
+        SourceItem? targetItem=hitSrc!=null?currentSources.FirstOrDefault(x=>SameSource(x.Source,hitSrc)):null;
+        if(targetItem!=null){
+            loading=true;
+            if(targetItem.Stopped&&HideStopped.IsChecked==true)HideStopped.IsChecked=false;
+            RebuildSourceUi(targetItem);
+            loading=false;
+        }
+        StopQuery();
+        var seq=++request;
+        query=new();
+        var ct=query.Token;
+        bool wantChanges=OnlyChanged.IsChecked==true;
+        var filterSource=activeSource?.Source;
+        try{
+            var (offset,turnOffChanges)=await Task.Run(()=>{
+                int off=HistoryOffset(plan,filterSource,wantChanges,hit.Snapshot.Id,ct);
+                if(off>=0)return (off,false);
+                if(wantChanges){
+                    int allOff=HistoryOffset(plan,filterSource,false,hit.Snapshot.Id,ct);
+                    if(allOff>=0)return (allOff,true);
+                }
+                return (-1,false);
+            },ct);
+            if(seq!=request)return;
+            if(offset<0){
+                ShowEmpty(T("未在当前时间轴中找到该历史快照","Snapshot was not found in the current timeline"));
+                return;
+            }
+            if(turnOffChanges){
+                loading=true;
+                OnlyChanged.IsChecked=false;
+                loading=false;
+            }
+            historyPage=offset/HistorySize;
+            path.Clear();
+            path.AddRange(hit.Parts);
+            pendingLocateFile=hit.Item.Name;
+            BindTimelineForActiveSource(hit.Snapshot.Id);
+        }catch(OperationCanceledException) when(ct.IsCancellationRequested){}
+        catch(Exception ex){if(seq==request)ShowEmpty(ex.Message);}
+    }
+    void CopyItems(Plan p,Snapshot s,string[] parts,Entry[] items,Window? owner=null)
+    {
+        var dialogOwner=owner??this;
+        if(app.Busy||app.Paused){MessageBox.Show(dialogOwner,T("请等待当前任务完成或恢复运行后再复制。","Please wait for the current task to finish or resume before copying."));return;}
         var picker=new Microsoft.Win32.OpenFolderDialog{Title=T("选择独立的复制目标文件夹","Select a separate destination folder")};
-        if(picker.ShowDialog(this)!=true)return;
+        if(picker.ShowDialog(dialogOwner)!=true)return;
         var dest=picker.FolderName;
-        var choice=MessageBox.Show(this,
+        var choice=MessageBox.Show(dialogOwner,
             T($"从 {s.Label} 复制 {items.Length} 项到：\n{dest}\n\n遇到同名项，是否保留两份？\n选择“否”将跳过同名项。",
               $"Copy {items.Length} item(s) from {s.Label} to:\n{dest}\n\nKeep both copies if a file or folder already exists?\nChoose \"No\" to skip existing items."),
             T("复制到其他位置","Copy to Folder"),MessageBoxButton.YesNoCancel,MessageBoxImage.Question,MessageBoxResult.No);
@@ -716,6 +841,6 @@ partial class MainWindow : Window
         app.Execute(engine=>{
             var result=engine.Export(p,s,parts,items,dest,choice==MessageBoxResult.Yes);
             return T($"已复制 {result.Done} 项，跳过 {result.Skipped} 项",$"Copied {result.Done} item(s), skipped {result.Skipped}");
-        },taskName:T("复制文件","Copy files"),copyDestination:dest);
+        },taskName:T("复制文件","Copy files"),copyDestination:dest,dialogOwner:owner);
     }
 }

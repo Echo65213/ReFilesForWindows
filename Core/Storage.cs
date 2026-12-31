@@ -59,7 +59,7 @@ public record StreamPart(string Name,long Length,string Hash);
 public record Entry(string Name,bool Folder,long Length,DateTime Modified,string Identity,string Hash,string Index="",[property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StreamPart[]? Streams=null,string ObjectKey="")
 {
     [System.Text.Json.Serialization.JsonIgnore]
-    public string Size=>Folder?"—":Length<1024?$"{Length} B":Length<1048576?$"{Length/1024d:N1} KB":$"{Length/1048576d:N1} MB";
+    public string Size=>Folder?"—":Length<1024?$"{Length} B":Length<1048576?$"{Length/1024d:N1} KB":Length<1073741824?$"{Length/1048576d:N1} MB":$"{Length/1073741824d:N2} GB";
     [System.Text.Json.Serialization.JsonIgnore]
     public string Time=>Modified.ToLocalTime().ToString("yyyy/MM/dd HH:mm");
 }
@@ -75,6 +75,8 @@ public static class Storage
     static extern bool CreateHardLinkW(string to,string from,IntPtr security);
     [DllImport("kernel32.dll",SetLastError=true,CharSet=CharSet.Unicode)]
     static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle,System.Text.StringBuilder path,uint size,uint flags);
+    [DllImport("kernel32.dll",SetLastError=true,CharSet=CharSet.Unicode)]
+    static extern uint GetLongPathNameW(string shortPath,System.Text.StringBuilder longPath,uint size);
     [StructLayout(LayoutKind.Sequential)]
     struct Info {public uint Attr,CL,CH,AL,AH,WL,WH,Serial,High,Low,Links,IdH,IdL;}
     [StructLayout(LayoutKind.Sequential)]
@@ -87,6 +89,20 @@ public static class Storage
     internal static string NativePath(string path)=>
         path.Length>=248&&Path.IsPathFullyQualified(path)&&!path.StartsWith(@"\\",StringComparison.Ordinal)
             ?@"\\?\"+path:path;
+    internal static string ExpandLongPath(string path)
+    {
+        if(string.IsNullOrWhiteSpace(path))return path;
+        string native=NativePath(path);
+        uint len=GetLongPathNameW(native,new System.Text.StringBuilder(1),0);
+        if(len==0)return path;
+        var sb=new System.Text.StringBuilder((int)len+1);
+        uint written=GetLongPathNameW(native,sb,(uint)sb.Capacity);
+        if(written==0||written>=sb.Capacity)return path;
+        string result=sb.ToString();
+        if(result.StartsWith(@"\\?\",StringComparison.Ordinal)&&!path.StartsWith(@"\\?\",StringComparison.Ordinal))
+            result=result[4..];
+        return result;
+    }
 
     public static SafeFileHandle Open(string path,bool pin=false)
     {
@@ -335,6 +351,14 @@ public static class Storage
         if(!File.Exists(DirectoryIndex.Database(plan.Target)))return [];
         using var db=new DirectoryIndex(plan.Target);
         return db.Page(source,changes,offset,count,ct);
+    }
+
+    public static int HistoryOffset(Plan plan,Source? source,bool changes,string snapshotId,CancellationToken ct)
+    {
+        CheckRepo(plan);
+        if(!File.Exists(DirectoryIndex.Database(plan.Target)))return -1;
+        using var db=new DirectoryIndex(plan.Target);
+        return db.SnapshotOffset(source,changes,snapshotId,ct);
     }
 
     public static BackupIssue[] Issues(Plan p,string snapshotId)

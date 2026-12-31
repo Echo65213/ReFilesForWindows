@@ -133,7 +133,8 @@ sealed class Program : Application
             trayIcon=new System.Drawing.Icon(iconStream,Forms.SystemInformation.SmallIconSize);
         tray=new Forms.NotifyIcon{Icon=trayIcon,Text="ReFilesForWindows",ContextMenuStrip=menu,Visible=true};
         tray.DoubleClick+=(_,_)=>ShowWindow();
-        Exit+=(_,_)=>{L10n.LanguageChanged-=OnLanguageChanged;alarm.Stop();tray.Visible=false;tray.Dispose();trayIcon.Dispose();menu.Dispose();};
+        SystemEvents.PowerModeChanged+=OnPowerModeChanged;
+        Exit+=(_,_)=>{SystemEvents.PowerModeChanged-=OnPowerModeChanged;L10n.LanguageChanged-=OnLanguageChanged;alarm.Stop();tray.Visible=false;tray.Dispose();trayIcon.Dispose();menu.Dispose();};
         alarm.Tick+=(_,_)=>{alarm.Stop();if(!Busy&&!Paused)Backup(scheduled:true);};
         try{
             Paused=File.Exists(PauseFile);
@@ -216,6 +217,26 @@ sealed class Program : Application
         :Plan==null?T("未配置","Not configured")
         :Plan.Minutes==0?T("手动备份","Manual only")
         :T("下次备份 ","Next backup ")+due.ToString("MM/dd HH:mm");
+    void OnPowerModeChanged(object sender,PowerModeChangedEventArgs e)
+    {
+        if(e.Mode!=PowerModes.Resume)return;
+        Dispatcher.InvokeAsync(()=>{
+            if(exiting||Plan==null||Plan.Minutes==0||Paused||Busy)return;
+            var now=DateTime.Now;
+            alarm.Stop();
+            if(due!=default&&now>=due){
+                due=now.AddSeconds(30);
+                alarm.Interval=TimeSpan.FromSeconds(30);
+                alarm.Start();
+            }else if(due>now){
+                alarm.Interval=due-now;
+                alarm.Start();
+            }else{
+                Schedule();
+            }
+            Changed?.Invoke();
+        });
+    }
     void Schedule(bool preserve=false)
     {
         alarm.Stop();
@@ -236,13 +257,13 @@ sealed class Program : Application
 
     static string BuildRunLogNote(Snapshot s,Engine engine)
     {
-        if(engine.CacheWarning!=null)return engine.CacheWarning;
         var parts=new List<string>{
             s.Partial?s.StatusText:(s.UsedVss?T("完整备份成功（VSS）","Full backup succeeded (VSS)"):T("完整备份成功","Full backup succeeded"))
         };
         if(s.Partial&&s.UsedVss)parts.Add("VSS");
         if(engine.ResumedBytes>0)parts.Add(T($"续传复用 {engine.ResumedBytes/1048576d:N1} MiB",$"Resumed {engine.ResumedBytes/1048576d:N1} MiB"));
         if(engine.RemovedSnapshots>0)parts.Add(T($"清理 {engine.RemovedSnapshots} 个旧时间点",$"Pruned {engine.RemovedSnapshots} old snapshots"));
+        if(engine.CacheWarning!=null)parts.Add(engine.CacheWarning);
         return string.Join(" · ",parts);
     }
 
@@ -356,7 +377,7 @@ sealed class Program : Application
             }
         });
     }
-    public async void Execute(Func<Engine,string> job,string? taskName=null,bool backup=false,bool scheduled=false,string? copyDestination=null,bool notifyBackup=false,Action<Engine,string>? onBackupDone=null)
+    public async void Execute(Func<Engine,string> job,string? taskName=null,bool backup=false,bool scheduled=false,string? copyDestination=null,bool notifyBackup=false,Action<Engine,string>? onBackupDone=null,Window? dialogOwner=null)
     {
         if(Busy||Paused)return;
         string activeName=taskName??T("任务","task");
@@ -378,6 +399,7 @@ sealed class Program : Application
         var engine=new Engine(cancel.Token,((IProgress<string>)progress).Report,()=>Paused);
         string? summary=null;
         bool succeeded=false;
+        Window? ResolveOwner()=>dialogOwner is {IsLoaded:true}?dialogOwner:window;
         try{
             Message=await Task.Run(()=>job(engine));
             succeeded=true;
@@ -388,8 +410,9 @@ sealed class Program : Application
         catch(Exception ex){
             if(backup)failures++;
             Message=T("任务失败：","Task failed: ")+ex.Message;
-            if(window==null)tray?.ShowBalloonTip(5000,"ReFilesForWindows",T("任务失败，请打开程序查看详情。","Task failed. Open ReFilesForWindows for details."),Forms.ToolTipIcon.Warning);
-            else if(!exiting)MessageBox.Show(window,Message,"ReFilesForWindows",MessageBoxButton.OK,MessageBoxImage.Warning);
+            var owner=ResolveOwner();
+            if(owner==null)tray?.ShowBalloonTip(5000,"ReFilesForWindows",T("任务失败，请打开程序查看详情。","Task failed. Open ReFilesForWindows for details."),Forms.ToolTipIcon.Warning);
+            else if(!exiting)MessageBox.Show(owner,Message,"ReFilesForWindows",MessageBoxButton.OK,MessageBoxImage.Warning);
         }finally{
             cancel.Dispose();cancel=null;
             ActiveTask=null;
@@ -399,12 +422,13 @@ sealed class Program : Application
             else {Schedule(!backup);Changed?.Invoke();if(backup)window?.LoadHistory();}
         }
         if(succeeded&&!exiting){
+            var owner=ResolveOwner();
             if(onBackupDone!=null){
                 try{onBackupDone(engine,Message);}
                 catch(Exception ex){
                     Message=T("任务已执行，更新设置或界面失败：","Task finished, settings or UI update failed: ")+ex.Message;
                     Changed?.Invoke();
-                    if(window!=null)MessageBox.Show(window,Message,"ReFilesForWindows",MessageBoxButton.OK,MessageBoxImage.Warning);
+                    if(owner!=null)MessageBox.Show(owner,Message,"ReFilesForWindows",MessageBoxButton.OK,MessageBoxImage.Warning);
                     else tray?.ShowBalloonTip(5000,"ReFilesForWindows",Message,Forms.ToolTipIcon.Warning);
                 }
                 return;
@@ -412,7 +436,7 @@ sealed class Program : Application
             if(summary!=null){
                 bool warning=notifyBackup&&engine.CacheWarning!=null;
                 string title=notifyBackup?(warning?T("备份完成，有警告","Backup Finished with Warnings"):T("备份完成","Backup Complete")):T("复制完成","Copy Complete");
-                if(window!=null)MessageBox.Show(window,summary,title,MessageBoxButton.OK,warning?MessageBoxImage.Warning:MessageBoxImage.Information);
+                if(owner!=null)MessageBox.Show(owner,summary,title,MessageBoxButton.OK,warning?MessageBoxImage.Warning:MessageBoxImage.Information);
                 else tray?.ShowBalloonTip(5000,title,Message,warning?Forms.ToolTipIcon.Warning:Forms.ToolTipIcon.Info);
             }
         }

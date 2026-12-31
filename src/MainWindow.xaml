@@ -205,7 +205,7 @@
  <Button x:Name="SortSizeBtn" Grid.Column="3" Style="{StaticResource HeaderSortButton}" HorizontalContentAlignment="Right" Margin="0,0,10,0" Content="大小" Click="SortSizeClick"/>
  </Grid>
  <Grid>
- <ListBox x:Name="Files" SelectionMode="Multiple" SelectionChanged="FileChanged" KeyDown="FileKey" PreviewMouseRightButtonDown="FilesRightClick">
+ <ListBox x:Name="Files" SelectionMode="Extended" SelectionChanged="FileChanged" KeyDown="FileKey" PreviewMouseLeftButtonDown="FilesLeftClick" PreviewMouseRightButtonDown="FilesRightClick">
   <ListBox.ContextMenu>
    <ContextMenu Opened="FileMenuOpened">
     <MenuItem x:Name="MenuOpen" Header="打开" Click="MenuOpenClick"/>
@@ -215,10 +215,10 @@
    </ContextMenu>
   </ListBox.ContextMenu>
  <ListBox.ItemTemplate><DataTemplate>
- <Grid Background="Transparent" PreviewMouseLeftButtonDown="FileRowClick">
+ <Grid Background="Transparent">
  <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition/><ColumnDefinition Width="138"/><ColumnDefinition Width="80"/></Grid.ColumnDefinitions>
- <CheckBox VerticalAlignment="Center" Focusable="False" IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem},Mode=TwoWay}"/>
- <DockPanel Grid.Column="1" MouseLeftButtonDown="OpenFolder">
+ <CheckBox VerticalAlignment="Center" Focusable="False" PreviewMouseLeftButtonDown="FileCheckBoxClick" IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem},Mode=OneWay}"/>
+ <DockPanel Grid.Column="1">
  <TextBlock FontSize="18" Margin="0,0,9,0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center">
  <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#1973BC"/><Setter Property="Text" Value="&#xE8A5;"/><Style.Triggers><DataTrigger Binding="{Binding Folder}" Value="True"><Setter Property="Foreground" Value="#E49F00"/><Setter Property="Text" Value="&#xE8B7;"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
  </TextBlock><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/></DockPanel>

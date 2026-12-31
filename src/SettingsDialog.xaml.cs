@@ -254,7 +254,10 @@ partial class SettingsDialog : Window
                 MessageBox.Show(this,
                     T("切换备份位置？旧快照保留在原位置，不会迁移。","Switch backup location? Existing snapshots remain in the old location and will not be moved."),
                     T("确认","Confirm"),MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
-            if(!decimal.TryParse(Quota.Text,System.Globalization.NumberStyles.AllowDecimalPoint,System.Globalization.CultureInfo.CurrentCulture,out var gib)||gib<0||gib>8388608||gib is >0 and <0.001m)
+            var quotaRaw=Quota.Text.Trim();
+            if(!(decimal.TryParse(quotaRaw,System.Globalization.NumberStyles.AllowDecimalPoint,System.Globalization.CultureInfo.CurrentCulture,out var gib)||
+                 decimal.TryParse(quotaRaw,System.Globalization.NumberStyles.AllowDecimalPoint,System.Globalization.CultureInfo.InvariantCulture,out gib))||
+               gib<0||gib>8388608||gib is >0 and <0.001m)
                 throw new InvalidOperationException(T("请输入 0 或 0.001 至 8388608 之间的 GiB 数值","Enter 0 or a GiB value between 0.001 and 8388608"));
             long quota=(long)(gib*1073741824m);
             if(quota>0&&(quota!=app.Plan?.QuotaBytes||Target.Text!=app.Plan?.Target)&&

@@ -127,6 +127,19 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         foreach(var item in db.Children(snapshot.Id,parent.Index,ct,skip,limit,filter,sort,descending))yield return item;
     }
 
+    public static int FindEntryOffset(Plan p,Snapshot snapshot,string[] path,string targetName,CancellationToken ct,string filter="",int sort=0,bool descending=false)
+    {
+        CheckRepo(p);
+        using var db=new DirectoryIndex(p.Target);
+        var parent=Top(snapshot);
+        foreach(var name in path){
+            ct.ThrowIfCancellationRequested();
+            parent=db.Lookup(snapshot.Id,parent.Index,name);
+            if(!parent.Folder)return -1;
+        }
+        return db.ChildOffset(snapshot.Id,parent.Index,targetName,ct,filter,sort,descending);
+    }
+
     public static Entry Top(Snapshot s)=>new("files",true,0,s.Start,"",s.RootHash,"root");
     string Transfer(Stream input,string file,string? dest,bool sourceInput=false)
     {

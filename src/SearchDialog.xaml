@@ -40,6 +40,77 @@
      </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
    </Style>
+   <Style TargetType="CheckBox">
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   </Style>
+   <Style TargetType="ComboBoxItem">
+    <Setter Property="Foreground" Value="#1B2635"/>
+    <Setter Property="Padding" Value="10,7"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
+     <Border x:Name="itemBg" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}" Margin="2,1" SnapsToDevicePixels="True">
+      <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Left"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="itemBg" Property="Background" Value="#EDF2F7"/></Trigger>
+      <Trigger Property="IsSelected" Value="True"><Setter TargetName="itemBg" Property="Background" Value="#DCECFD"/><Setter Property="Foreground" Value="#005598"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+   </Style>
+   <Style TargetType="ComboBox">
+    <Setter Property="Background" Value="White"/>
+    <Setter Property="BorderBrush" Value="#CFD8E3"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Foreground" Value="#1B2635"/>
+    <Setter Property="Padding" Value="10,5"/>
+    <Setter Property="MinHeight" Value="34"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
+     <Grid SnapsToDevicePixels="True">
+      <ToggleButton x:Name="ToggleBtn" Focusable="False" ClickMode="Press" Cursor="Hand"
+                    IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+       <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+        <Border x:Name="chrome" Background="{Binding Background, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                BorderThickness="{Binding BorderThickness, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                CornerRadius="6" SnapsToDevicePixels="True">
+         <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="28"/></Grid.ColumnDefinitions>
+          <Path x:Name="arrow" Grid.Column="1" Data="M 0 0 L 4.5 4.5 L 9 0" Stroke="#526378" StrokeThickness="1.5"
+                StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                HorizontalAlignment="Center" VerticalAlignment="Center"/>
+         </Grid>
+        </Border>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="chrome" Property="BorderBrush" Value="#0067C0"/><Setter TargetName="chrome" Property="Background" Value="#FAFCFF"/><Setter TargetName="arrow" Property="Stroke" Value="#0067C0"/></Trigger>
+         <Trigger Property="IsChecked" Value="True"><Setter TargetName="chrome" Property="BorderBrush" Value="#0067C0"/><Setter TargetName="arrow" Property="Stroke" Value="#0067C0"/></Trigger>
+         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="chrome" Property="Opacity" Value=".5"/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate></ToggleButton.Template>
+      </ToggleButton>
+      <ContentPresenter x:Name="ContentSite" IsHitTestVisible="False"
+                        Content="{TemplateBinding SelectionBoxItem}"
+                        ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                        ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                        Margin="10,0,28,0" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+      <Popup x:Name="Popup" Placement="Bottom" VerticalOffset="4"
+             IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Slide">
+       <Border Margin="4,0,6,8" CornerRadius="8" Background="White" BorderBrush="#CFD8E3" BorderThickness="1" Padding="3"
+               MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+        <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.14" Color="#1B2635"/></Border.Effect>
+        <ScrollViewer SnapsToDevicePixels="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+         <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained"/>
+        </ScrollViewer>
+       </Border>
+      </Popup>
+     </Grid>
+    </ControlTemplate></Setter.Value></Setter>
+   </Style>
    <Style x:Key="EllipsisCellText" TargetType="TextBlock">
     <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
@@ -49,21 +120,32 @@
   <TextBlock x:Name="HeadingText" DockPanel.Dock="Top" FontWeight="SemiBold" FontSize="18" Margin="0,0,0,12"/>
   <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
    <Button x:Name="SearchButton" DockPanel.Dock="Right" IsDefault="True" Padding="18,6" Click="FindClick"/>
-   <CheckBox DockPanel.Dock="Right" x:Name="Exact" VerticalAlignment="Center" Margin="14,0" Click="ResetSearch"/>
+   <CheckBox DockPanel.Dock="Right" x:Name="Exact" Focusable="False" VerticalAlignment="Center" Margin="12,0" Click="ResetSearch"/>
+   <ComboBox x:Name="SourceFilter" DockPanel.Dock="Right" Width="185" Margin="10,0,0,0" DisplayMemberPath="Label" SelectionChanged="SourceFilterChanged"/>
    <TextBox x:Name="Keyword" TextChanged="ResetSearch"/>
   </DockPanel>
   <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
    <Button x:Name="CloseButton" DockPanel.Dock="Right" IsCancel="True" Padding="14,6" Margin="8,0,0,0"/>
    <Button DockPanel.Dock="Right" x:Name="CopyHit" Background="#0067C0" BorderBrush="#0067C0" Foreground="White" Padding="16,6" IsEnabled="False" Click="Choose"/>
    <Button DockPanel.Dock="Right" x:Name="OpenHit" Padding="12,6" Margin="0,0,8,0" IsEnabled="False" Click="OpenClick"/>
-   <Button DockPanel.Dock="Right" x:Name="Next" Padding="9,5" Margin="6,0,18,0" IsEnabled="False" Click="NextClick"/>
+   <Button DockPanel.Dock="Right" x:Name="LocateHit" Padding="12,6" Margin="0,0,8,0" IsEnabled="False" Click="LocateClick"/>
+   <Button DockPanel.Dock="Right" x:Name="Next" Padding="9,5" Margin="6,0,14,0" IsEnabled="False" Click="NextClick"/>
    <Button DockPanel.Dock="Right" x:Name="Prev" Padding="9,5" IsEnabled="False" Click="PrevClick"/>
-   <TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#526579"/>
+   <TextBlock x:Name="Status" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="#526579" Margin="0,0,10,0"/>
   </DockPanel>
   <TextBox DockPanel.Dock="Bottom" IsReadOnly="True" Text="{Binding SelectedItem.FullPath,ElementName=Results,Mode=OneWay}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" MaxHeight="65" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Background="Transparent" BorderThickness="0" Padding="2,4" Margin="0,8,0,0"/>
-  <DataGrid x:Name="Results" PreviewKeyDown="ResultKey" PreviewMouseDoubleClick="ResultDoubleClick" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
+  <DataGrid x:Name="Results" PreviewKeyDown="ResultKey" PreviewMouseDoubleClick="ResultDoubleClick" PreviewMouseRightButtonDown="ResultRightClick" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
     GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EDF1F6" RowHeight="38" ColumnHeaderHeight="36" CanUserSortColumns="False"
     BorderBrush="#D5DCE5" Background="White" RowBackground="White" SelectionChanged="SelectionChanged">
+   <DataGrid.ContextMenu>
+    <ContextMenu Opened="ResultMenuOpened">
+     <MenuItem x:Name="MenuOpenHit" Click="OpenClick"/>
+     <MenuItem x:Name="MenuLocateHit" Click="LocateClick"/>
+     <MenuItem x:Name="MenuCopyHit" Click="Choose"/>
+     <Separator/>
+     <MenuItem x:Name="MenuCopyPath" Click="CopyPathClick"/>
+    </ContextMenu>
+   </DataGrid.ContextMenu>
    <DataGrid.Resources>
     <Style TargetType="DataGridCell">
      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>

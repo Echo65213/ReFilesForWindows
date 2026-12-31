@@ -13,7 +13,7 @@ internal sealed partial class DirectoryIndex
     [DllImport(Sqlite,CallingConvention=CallingConvention.Cdecl)]
     static extern void sqlite3_interrupt(IntPtr db);
 
-    internal SearchHit[] Search(string term,bool exact,int offset,int count,CancellationToken ct)
+    internal SearchHit[] Search(string term,bool exact,int offset,int count,CancellationToken ct,Source? sourceFilter=null)
     {
         using var stop=ct.Register(()=>sqlite3_interrupt(db));
         ct.ThrowIfCancellationRequested();
@@ -21,8 +21,8 @@ internal sealed partial class DirectoryIndex
         Exec("BEGIN; CREATE TEMP TABLE matches(last_seq INTEGER,row_id INTEGER,PRIMARY KEY(last_seq,row_id)) WITHOUT ROWID;");
         IntPtr rows=0,dirs=0;
         try{
-            var match=exact?"name=? COLLATE NOCASE":"instr(lower(name),lower(?))>0";
-            Run($"INSERT INTO matches SELECT coalesce(ended-1,(SELECT max(seq) FROM snapshots)),row_id FROM versions WHERE folder=0 AND {match}",term);
+            var match=exact?"folded=?":"instr(folded,?)>0";
+            Run($"INSERT INTO matches SELECT coalesce(ended-1,(SELECT max(seq) FROM snapshots)),row_id FROM versions WHERE folder=0 AND {match}",term.ToUpperInvariant());
             rows=Bind("""
                 SELECT s.header,v.entry,v.parent,coalesce(n.entry,'') FROM matches m
                 CROSS JOIN versions v CROSS JOIN snapshots s
@@ -45,7 +45,6 @@ internal sealed partial class DirectoryIndex
                     if(file.Hash==next.Hash&&file.Length==next.Length&&
                        (file.Streams??[]).SequenceEqual(next.Streams??[]))continue;
                 }
-                if(offset>0){offset--;continue;}
                 var snap=Parse<Snapshot>(Text(rows));
                 var parent=Text(rows,2);
                 var parts=new Stack<string>();
@@ -63,6 +62,8 @@ internal sealed partial class DirectoryIndex
                 }
                 var path=parts.ToArray();
                 var source=snap.Plan.Sources.Single(x=>x.Alias==path[0]);
+                if(sourceFilter!=null&&!SameSource(source,sourceFilter))continue;
+                if(offset>0){offset--;continue;}
                 hits.Add(new(snap,file,path,Path.Combine(source.Path,Path.Combine(path[1..]),Name(file.Name))));
             }
             return hits.ToArray();
@@ -72,16 +73,19 @@ internal sealed partial class DirectoryIndex
             try{Exec("ROLLBACK;");}catch{}
         }
     }
+    static bool SameSource(Source a,Source b)=>
+        (!string.IsNullOrEmpty(a.Identity)&&!string.IsNullOrEmpty(b.Identity)&&a.Identity==b.Identity)||
+        string.Equals(a.Path,b.Path,StringComparison.OrdinalIgnoreCase);
 }
 
 public sealed partial class Engine
 {
-    public static SearchHit[] SearchHistory(Plan plan,string term,bool exact,int offset,int count,CancellationToken ct)
+    public static SearchHit[] SearchHistory(Plan plan,string term,bool exact,int offset,int count,CancellationToken ct,Source? sourceFilter=null)
     {
         ct.ThrowIfCancellationRequested();
         CheckRepo(plan);
         using var index=new DirectoryIndex(plan.Target);
-        try{return index.Search(term,exact,offset,count,ct);}
+        try{return index.Search(term,exact,offset,count,ct,sourceFilter);}
         catch(IOException) when(ct.IsCancellationRequested){throw new OperationCanceledException(ct);}
     }
 }

@@ -55,6 +55,7 @@ internal sealed partial class DirectoryIndex : IDisposable
         """;
     readonly Dictionary<string,IntPtr> commands=[];
     readonly List<BackupIssue> pendingIssues=[];
+    Dictionary<string,(string Parent,string Name)>? folderParents;
     readonly string target;
     IntPtr db;
     StreamWriter? log;
@@ -113,6 +114,60 @@ internal sealed partial class DirectoryIndex : IDisposable
     }
 
     internal bool NeedsUpgrade=>schemaVersion<5;
+    void EnsureFolderParents()
+    {
+        if(folderParents!=null)return;
+        folderParents=new Dictionary<string,(string Parent,string Name)>(StringComparer.Ordinal);
+        var stmt=Bind("SELECT parent,name,entry FROM versions WHERE folder=1",[],cache:false);
+        try{
+            while(Row(stmt)){
+                var e=Parse<Entry>(Text(stmt,2));
+                if(e.Index.Length>0)folderParents[e.Index]=(Text(stmt),Text(stmt,1));
+            }
+        }finally{sqlite3_finalize(stmt);}
+    }
+    HashSet<string> ComputeChangedSources(long number,Snapshot snapshot,IEnumerable<BackupIssue>? inMemoryIssues=null)
+    {
+        var changed=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if(!snapshot.HasChanges)return changed;
+        if(snapshot.Plan.Sources.Length<=1){
+            foreach(var src in snapshot.Plan.Sources)changed.Add(src.Alias);
+            return changed;
+        }
+        if(inMemoryIssues!=null){
+            foreach(var issue in inMemoryIssues)
+                if(!string.IsNullOrEmpty(issue.SourceAlias))changed.Add(issue.SourceAlias);
+        }else if(snapshot.Partial){
+            var istmt=Bind("SELECT item FROM issues WHERE seq=?",[number],cache:false);
+            try{
+                while(Row(istmt)){
+                    var issue=Parse<BackupIssue>(Text(istmt));
+                    if(!string.IsNullOrEmpty(issue.SourceAlias))changed.Add(issue.SourceAlias);
+                }
+            }finally{sqlite3_finalize(istmt);}
+        }
+        if(changed.Count>=snapshot.Plan.Sources.Length)return changed;
+
+        var vstmt=Bind("SELECT parent,name FROM versions WHERE born=? UNION SELECT parent,name FROM versions WHERE ended=?",[number,number],cache:false);
+        try{
+            while(Row(vstmt)){
+                var parent=Text(vstmt,0);
+                var name=Text(vstmt,1);
+                if(parent=="root"){
+                    changed.Add(name);
+                }else{
+                    EnsureFolderParents();
+                    var cur=parent;
+                    for(int depth=0;depth<=180&&folderParents!.TryGetValue(cur,out var node);depth++){
+                        if(node.Parent=="root"){changed.Add(node.Name);break;}
+                        cur=node.Parent;
+                    }
+                }
+                if(changed.Count>=snapshot.Plan.Sources.Length)break;
+            }
+        }finally{sqlite3_finalize(vstmt);}
+        return changed;
+    }
     void UpgradeCatalog()
     {
         Exec("""
@@ -125,10 +180,12 @@ internal sealed partial class DirectoryIndex : IDisposable
             ALTER TABLE versions ADD COLUMN size INTEGER;
             ALTER TABLE versions ADD COLUMN folded TEXT;
             """);
-        var heads=Bind("SELECT seq,header FROM snapshots",[]);
+        var snapList=new List<(long Seq,Snapshot Snap)>();
+        var heads=Bind("SELECT seq,header FROM snapshots ORDER BY seq",[]);
         try{
-            while(Row(heads))IndexSources(sqlite3_column_int64(heads,0),Parse<Snapshot>(Text(heads,1)));
+            while(Row(heads))snapList.Add((sqlite3_column_int64(heads,0),Parse<Snapshot>(Text(heads,1))));
         }finally{sqlite3_reset(heads);}
+        foreach(var (num,snap) in snapList)IndexSources(num,snap);
         var rows=Bind("SELECT row_id,entry FROM versions ORDER BY row_id",[]);
         try{
             while(Row(rows)){
@@ -139,10 +196,11 @@ internal sealed partial class DirectoryIndex : IDisposable
         }finally{sqlite3_reset(rows);}
         Exec("PRAGMA user_version=5; COMMIT");
     }
-    void IndexSources(long number,Snapshot snapshot)
+    void IndexSources(long number,Snapshot snapshot,IEnumerable<BackupIssue>? inMemoryIssues=null)
     {
+        var changed=ComputeChangedSources(number,snapshot,inMemoryIssues);
         foreach(var src in snapshot.Plan.Sources)
-            Run("INSERT INTO snapshot_sources VALUES(?,?,?,?,?)",number,src.Path,src.Identity,src.Alias,snapshot.HasChanges?1:0);
+            Run("INSERT INTO snapshot_sources VALUES(?,?,?,?,?)",number,src.Path,src.Identity,src.Alias,changed.Contains(src.Alias)?1:0);
     }
     internal bool IsVerified(Entry item,long change)=>
         Number("SELECT EXISTS(SELECT 1 FROM verified WHERE object_key=? AND stamp=? AND due>?)",
@@ -153,6 +211,19 @@ internal sealed partial class DirectoryIndex : IDisposable
         // Stagger scheduled rechecks so a large first backup does not trigger another full read in one run.
         var due=DateTime.UtcNow.AddDays(7+Random.Shared.NextDouble()*21);
         Run("INSERT OR REPLACE INTO verified VALUES(?,?,?)",item.ObjectKey,change,due.Ticks);
+    }
+
+    internal void RecordVerifiedBatch(IEnumerable<(string ObjectKey,long Change)> items)
+    {
+        bool started=false;
+        try{
+            foreach(var (key,change) in items){
+                if(!started){Exec("BEGIN IMMEDIATE;");started=true;}
+                var due=DateTime.UtcNow.AddDays(7+Random.Shared.NextDouble()*21);
+                Run("INSERT OR REPLACE INTO verified VALUES(?,?,?)",key,change,due.Ticks);
+            }
+            if(started)Exec("COMMIT");
+        }catch{if(started)try{Exec("ROLLBACK");}catch{}throw;}
     }
 
     void Check(int rc)
@@ -238,14 +309,24 @@ internal sealed partial class DirectoryIndex : IDisposable
     internal Snapshot[] Page(Source? source,bool changes,int offset,int count,CancellationToken ct)
     {
         using var stop=ct.Register(()=>sqlite3_interrupt(db));
-        string filter=source==null?"":"WHERE (path=? COLLATE NOCASE OR identity=?)";
-        if(changes)filter+=source==null?"WHERE changed=1":" AND changed=1";
-        object[] args=source==null?[count,offset]:[source.Path,source.Identity,count,offset];
-        var stmt=Bind($"""
-            SELECT header FROM snapshots WHERE seq IN (
-                SELECT DISTINCT seq FROM snapshot_sources {filter} ORDER BY seq DESC LIMIT ? OFFSET ?
-            ) ORDER BY seq DESC
-            """,args);
+        IntPtr stmt;
+        if(source!=null){
+            string filter="WHERE (path=? COLLATE NOCASE OR identity=?)"+(changes?" AND changed=1":"");
+            stmt=Bind($"""
+                SELECT header FROM snapshots WHERE seq IN (
+                    SELECT DISTINCT seq FROM snapshot_sources {filter} ORDER BY seq DESC LIMIT ? OFFSET ?
+                ) ORDER BY seq DESC
+                """,[source.Path,source.Identity,count,offset]);
+        }else if(changes){
+            stmt=Bind("""
+                SELECT s.header FROM snapshots s
+                WHERE EXISTS (SELECT 1 FROM snapshot_sources ss WHERE ss.seq=s.seq AND ss.changed=1)
+                   OR EXISTS (SELECT 1 FROM versions v WHERE v.born=s.seq OR v.ended=s.seq)
+                ORDER BY s.seq DESC LIMIT ? OFFSET ?
+                """,[count,offset]);
+        }else{
+            stmt=Bind("SELECT header FROM snapshots ORDER BY seq DESC LIMIT ? OFFSET ?",[count,offset]);
+        }
         var result=new List<Snapshot>();
         var identity=DirId(target);
         try{
@@ -257,6 +338,36 @@ internal sealed partial class DirectoryIndex : IDisposable
             }
         }finally{sqlite3_reset(stmt);}
         return result.ToArray();
+    }
+
+    internal int SnapshotOffset(Source? source,bool changes,string snapshotId,CancellationToken ct)
+    {
+        using var stop=ct.Register(()=>sqlite3_interrupt(db));
+        var seqStmt=Bind("SELECT seq FROM snapshots WHERE id=?",[snapshotId]);
+        long targetSeq;
+        try{
+            if(!Row(seqStmt))return -1;
+            targetSeq=sqlite3_column_int64(seqStmt,0);
+        }finally{sqlite3_reset(seqStmt);}
+        if(source!=null){
+            string filter="WHERE (path=? COLLATE NOCASE OR identity=?)"+(changes?" AND changed=1":"");
+            long present=Number($"SELECT EXISTS(SELECT 1 FROM snapshot_sources {filter} AND seq=?)",source.Path,source.Identity,targetSeq);
+            if(present==0)return -1;
+            return (int)Number($"SELECT count(DISTINCT seq) FROM snapshot_sources {filter} AND seq>?",source.Path,source.Identity,targetSeq);
+        }
+        if(changes){
+            long present=Number("""
+                SELECT EXISTS(SELECT 1 FROM snapshot_sources WHERE seq=? AND changed=1)
+                    OR EXISTS(SELECT 1 FROM versions WHERE born=? OR ended=?)
+                """,targetSeq,targetSeq,targetSeq);
+            if(present==0)return -1;
+            return (int)Number("""
+                SELECT count(*) FROM snapshots s WHERE s.seq>? AND (
+                    EXISTS(SELECT 1 FROM snapshot_sources ss WHERE ss.seq=s.seq AND ss.changed=1)
+                    OR EXISTS(SELECT 1 FROM versions v WHERE v.born=s.seq OR v.ended=s.seq))
+                """,targetSeq);
+        }
+        return (int)Number("SELECT count(*) FROM snapshots WHERE seq>?",targetSeq);
     }
 
     public BackupIssue[] Issues(string id)
@@ -278,7 +389,7 @@ internal sealed partial class DirectoryIndex : IDisposable
         string order=sort switch{
             1=>"modified "+direction+", folded,name",
             2=>"size "+direction+", folded,name",
-            _=>descending?"folded DESC,name DESC":"name"
+            _=>descending?"folded DESC,name DESC":"folded,name"
         };
         string match=filter.Length==0?"":" AND instr(folded,?)>0";
         object[] args=filter.Length==0?[parent,at,at,limit,skip]:[parent,at,at,filter.ToUpperInvariant(),limit,skip];
@@ -293,6 +404,33 @@ internal sealed partial class DirectoryIndex : IDisposable
                 Name(entry.Name);
                 yield return entry;
             }
+        }finally{sqlite3_finalize(stmt);}
+    }
+
+    internal int ChildOffset(string id,string parent,string targetName,CancellationToken ct,string filter="",int sort=0,bool descending=false)
+    {
+        long at=Number("SELECT seq FROM snapshots WHERE id=?",id);
+        using var stop=ct.Register(()=>sqlite3_interrupt(db));
+        string direction=descending?"DESC":"ASC";
+        string order=sort switch{
+            1=>"modified "+direction+", folded,name",
+            2=>"size "+direction+", folded,name",
+            _=>descending?"folded DESC,name DESC":"folded,name"
+        };
+        string match=filter.Length==0?"":" AND instr(folded,?)>0";
+        object[] args=filter.Length==0?[parent,at,at]:[parent,at,at,filter.ToUpperInvariant()];
+        var stmt=Bind($"""
+            SELECT name FROM versions WHERE parent=? AND born<=? AND (ended IS NULL OR ended>?){match}
+            ORDER BY folder DESC,{order}
+            """,args,false);
+        try{
+            int idx=0;
+            while(Row(stmt)){
+                ct.ThrowIfCancellationRequested();
+                if(string.Equals(Text(stmt),targetName,StringComparison.Ordinal))return idx;
+                idx++;
+            }
+            return -1;
         }finally{sqlite3_finalize(stmt);}
     }
 
@@ -344,6 +482,7 @@ internal sealed partial class DirectoryIndex : IDisposable
             Run("INSERT INTO versions(parent,name,born,folder,entry,bytes,log_bytes,modified,size,folded) VALUES(?,?,?,?,?,?,?,?,?,?)",
                 delta.Parent,delta.Name,seq,e.Folder?1:0,JsonSerializer.Serialize(e),checked(e.Length+(e.Streams?.Sum(x=>x.Length)??0)),encoded==0?JsonSerializer.SerializeToUtf8Bytes(delta).Length+Environment.NewLine.Length:encoded,
                 e.Modified.Ticks,e.Length,e.Name.ToUpperInvariant());
+            if(e.Folder&&e.Index.Length>0&&folderParents!=null)folderParents[e.Index]=(delta.Parent,delta.Name);
         }
     }
     public void Put(string parent,Entry entry)
@@ -403,7 +542,7 @@ internal sealed partial class DirectoryIndex : IDisposable
         var issueFile=Path.Combine(dir,"issues.jsonl");
         long bytes=new FileInfo(Path.Combine(dir,"snapshot.json")).Length+new FileInfo(Path.Combine(dir,"changes.jsonl")).Length+(File.Exists(issueFile)?new FileInfo(issueFile).Length:0);
         Run("INSERT INTO snapshots VALUES(?,?,?,?)",seq,snapshot.Id,JsonSerializer.Serialize(snapshot),bytes);
-        IndexSources(seq,snapshot);
+        IndexSources(seq,snapshot,pendingIssues);
         for(int i=0;i<pendingIssues.Count;i++)
             Run("INSERT INTO issues VALUES(?,?,?)",seq,i,JsonSerializer.Serialize(pendingIssues[i]));
         pendingIssues.Clear();
@@ -435,6 +574,7 @@ internal sealed partial class DirectoryIndex : IDisposable
             var anchor=Path.Combine(CheckDir(Root(p,latest.BaseId)),"baseline.jsonl");
             if(Hash(anchor)!=latest.BaseHash)throw new IOException(L10n.T("历史基线校验失败","Historical baseline checksum mismatch"));
             Exec("BEGIN IMMEDIATE; DELETE FROM snapshots; DELETE FROM versions; DELETE FROM issues; DELETE FROM snapshot_sources; DELETE FROM verified;");
+            folderParents=null;
             seq=floor-1;
             foreach(var line in File.ReadLines(anchor)){
                 ct.ThrowIfCancellationRequested();

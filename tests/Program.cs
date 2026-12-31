@@ -704,3 +704,91 @@ using(var changed=File.OpenWrite(cachedBody))changed.WriteByte(42);
 File.SetLastWriteTimeUtc(cachedBody,originalTime);
 File.SetAttributes(cachedBody,FileAttributes.ReadOnly);
 Reject(()=>Job().Backup(orphanPlan),"大文件正文同长度篡改令校验缓存失效");
+
+// P0-1: Preview blocked extensions & immediate DiscardPreview cleanup.
+Check(IsBlockedPreviewExtension("run.exe")&&IsBlockedPreviewExtension("script.ps1")&&
+      IsBlockedPreviewExtension("app.jar")&&IsBlockedPreviewExtension("help.chm")&&
+      IsBlockedPreviewExtension("disk.iso")&&IsBlockedPreviewExtension("vm.vhdx")&&
+      IsBlockedPreviewExtension("pkg.msix")&&!IsBlockedPreviewExtension("notes.txt")&&
+      !IsBlockedPreviewExtension("report.pdf"),"预览危险扩展名清单正确拦截可执行与磁盘镜像类型");
+{
+    var pvSrc=Dir("PreviewCleanSrc");
+    File.WriteAllText(Path.Combine(pvSrc,"hello.txt"),"preview-body");
+    var pvPlan=Configure(Dir("PreviewCleanRepo"),[pvSrc],0,0,false);
+    var pvSnap=Job().Backup(pvPlan);
+    var pvEntry=ListFolder(pvPlan,pvSnap,["PreviewCleanSrc"],default,0,10).Single();
+    var pvFile=Job().PreparePreview(pvPlan,pvSnap,["PreviewCleanSrc"],pvEntry);
+    var pvFolder=Path.GetDirectoryName(pvFile)!;
+    Check(File.Exists(pvFile)&&File.GetAttributes(pvFile).HasFlag(FileAttributes.ReadOnly),"预览生成只读临时副本");
+    DiscardPreview(pvFile);
+    Check(!File.Exists(pvFile)&&!Directory.Exists(pvFolder),"启动默认应用失败时立即清理临时副本与空目录");
+}
+
+// P0-2 + P0-3 + P0-4 + P1-6: Case-insensitive ascending sort, per-source "Changes only",
+// Unicode folded search, source-filtered search, and timeline/folder locate offsets.
+{
+    var srcA=Dir("PerSrcA");
+    var srcB=Dir("PerSrcB");
+    File.WriteAllText(Path.Combine(srcA,"a.txt"),"a1");
+    File.WriteAllText(Path.Combine(srcA,"B.txt"),"b1");
+    File.WriteAllText(Path.Combine(srcA,"c.txt"),"c1");
+    File.WriteAllText(Path.Combine(srcA,"Z.txt"),"z1");
+    File.WriteAllText(Path.Combine(srcA,"Café.txt"),"cafe-a");
+    File.WriteAllText(Path.Combine(srcB,"Café.txt"),"cafe-b");
+    var psPlan=Configure(Dir("PerSrcRepo"),[srcA,srcB],0,0,false);
+    var ps1=Job().Backup(psPlan);
+
+    // P0-2: Name sort ascending & descending are both case-insensitive.
+    var ascNames=ListFolder(psPlan,ps1,["PerSrcA"],default,0,20,"",0,false).Select(x=>x.Name).ToArray();
+    var descNames=ListFolder(psPlan,ps1,["PerSrcA"],default,0,20,"",0,true).Select(x=>x.Name).ToArray();
+    Check(ascNames.SequenceEqual(["a.txt","B.txt","c.txt","Café.txt","Z.txt"])&&
+          descNames.SequenceEqual(["Z.txt","Café.txt","c.txt","B.txt","a.txt"]),
+          "目录按名称升序与降序均采用大小写不敏感对称排序");
+
+    // P0-3: Only SrcA changes in ps2; only SrcB changes in ps3; no changes in ps4.
+    File.WriteAllText(Path.Combine(srcA,"a.txt"),"a2");
+    var ps2=Job().Backup(psPlan);
+    File.WriteAllText(Path.Combine(srcB,"Café.txt"),"cafe-b2");
+    var ps3=Job().Backup(psPlan);
+    var ps4=Job().Backup(psPlan);
+
+    var aChanged=HistoryPage(psPlan,psPlan.Sources[0],true,0,20,default).Select(x=>x.Id).ToArray();
+    var bChanged=HistoryPage(psPlan,psPlan.Sources[1],true,0,20,default).Select(x=>x.Id).ToArray();
+    var allChanged=HistoryPage(psPlan,null,true,0,20,default).Select(x=>x.Id).ToArray();
+    Check(aChanged.SequenceEqual([ps2.Id,ps1.Id])&&
+          bChanged.SequenceEqual([ps3.Id,ps1.Id])&&
+          allChanged.SequenceEqual([ps3.Id,ps2.Id,ps1.Id]),
+          "仅看有变化按选中来源精准过滤，不被其他来源变动干扰");
+
+    // P0-4 + P1-6: Unicode case-insensitive search, source filter, and HistoryOffset / FindEntryOffset.
+    var uniAll=SearchHistory(psPlan,"CAFÉ",false,0,20,default);
+    var uniOnlyA=SearchHistory(psPlan,"café.txt",true,0,20,default,psPlan.Sources[0]);
+    var uniOnlyB=SearchHistory(psPlan,"CAFÉ.TXT",true,0,20,default,psPlan.Sources[1]);
+    Check(uniAll.Length==3&&uniOnlyA.Length==1&&uniOnlyB.Length==2&&
+          uniOnlyA[0].Parts[0]=="PerSrcA"&&uniOnlyB.All(h=>h.Parts[0]=="PerSrcB"),
+          "全局搜索支持 Unicode 大小写不敏感匹配与按来源筛选");
+
+    Check(HistoryOffset(psPlan,psPlan.Sources[0],true,ps1.Id,default)==1&&
+          HistoryOffset(psPlan,psPlan.Sources[0],true,ps3.Id,default)==-1&&
+          HistoryOffset(psPlan,psPlan.Sources[0],false,ps3.Id,default)==1&&
+          FindEntryOffset(psPlan,ps1,["PerSrcA"],"Café.txt",default,"",0,false)==3,
+          "时间轴与目录定位偏移计算精确匹配");
+
+    // P1-5: Migrated large (>64 KiB) objects populate verified cache immediately.
+    var bigSrc=Dir("MigVerifiedSrc");
+    File.WriteAllBytes(Path.Combine(bigSrc,"payload.bin"),new byte[200_000]);
+    var bigPlan=Configure(Dir("MigVerifiedOld"),[bigSrc],0,0,false);
+    var bigSnap=Job().Backup(bigPlan);
+    var bigMigrated=Job().Migrate(bigPlan,Dir("MigVerifiedNew"));
+    var migratedEntry=ListFolder(bigMigrated,History(bigMigrated).First(),["MigVerifiedSrc"],default,0,10).Single();
+    using(var migratedIdx=new DirectoryIndex(bigMigrated.Target)){
+        using var h=Open(ObjectFile(bigMigrated.Target,migratedEntry));
+        var st=Stat(h);
+        Check(migratedIdx.IsVerified(migratedEntry,st.Change),"迁移后自动写入大文件校验缓存，首轮备份无需全盘重算");
+    }
+
+    // P1-7: Entry.Size formats GB cleanly.
+    var bigEntrySize=new Entry("video.mp4",false,2L*1073741824L,DateTime.UtcNow,"","").Size;
+    var medEntrySize=new Entry("archive.zip",false,500L*1048576L,DateTime.UtcNow,"","").Size;
+    Check(bigEntrySize=="2.00 GB"&&medEntrySize=="500.0 MB","大文件大小单位自动升级至 GB 显示");
+}

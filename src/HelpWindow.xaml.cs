@@ -61,8 +61,8 @@ partial class HelpWindow : Window
             T("复制旧版本，保留当前文件","Copy an older version without overwriting your current files"),
             [
                 (T("按时间查找、排序与右键复制","Browse by time, sort, and right-click copy"),
-                 T("比如早上保存的表格在下午被改错了。在右侧选择修改前成功备份的时间点（可勾选「仅看有变化」过滤无改动记录），从左侧选择来源，点击列头可按名称、修改时间或大小排序；也可以在文件上直接右键「复制到…」。误删文件也可以这样找回。",
-                   "If a spreadsheet was edited by mistake later in the day, pick an earlier snapshot on the right (use \"Changes only\" to hide unchanged runs), select the source folder on the left, click column headers to sort by Name, Modified, or Size, or right-click any item and choose \"Copy to…\". Deleted files can be recovered the same way.")),
+                 T("比如早上保存的表格在下午被改错了。从左侧选择来源文件夹后，右侧时间轴会按该文件夹过滤；默认勾选的「仅看有变化」只显示当前文件夹真正发生增删改或异常的时间点。点击列头可按名称、修改时间或大小排序；也可以在文件上直接右键「打开」或「复制到…」。常用快捷键：Ctrl+F 筛选当前目录、Ctrl+K 全局搜索、F5 刷新、Alt+← 返回上一级。",
+                   "If a spreadsheet was edited by mistake later in the day, select its source folder on the left and pick an earlier snapshot on the right (\"Changes only\" filters to snapshots where that specific folder had changes or issues). Click column headers to sort by Name, Modified, or Size, or right-click any item to Open or Copy to…. Shortcuts: Ctrl+F filters the current folder, Ctrl+K focuses Search All, F5 refreshes, and Alt+← navigates up.")),
                 (T("直接打开旧版","Open an older version"),
                  T("在文件列表或全局搜索结果里双击文件，或选中一项按 Enter。程序会校验文件，用 Windows 默认应用打开只读临时副本。请用「另存为」保存修改。程序启动时会清理超过一天的临时副本。",
                    "Double-click a file in the timeline or search results, or select one and press Enter. Windows opens a verified, read-only temporary copy in the default app. Use Save As to keep edits. Copies older than a day are cleaned up at startup.")),
@@ -79,14 +79,14 @@ partial class HelpWindow : Window
             T("只记得文件名时怎么找","Find a file when you only remember its name"),
             [
                 (T("跨文件夹和时间点搜索","Search across all folders and snapshots"),
-                 T("在主窗口顶部输入文件名的一部分，按回车。要精确查找 a.txt，可勾选「完整文件名匹配」再搜索。搜索覆盖保留的备份，范围仅限文件名。",
-                   "Type part of a filename in the top search bar and press Enter. Check \"Exact filename\" to match an exact name such as a.txt. Search scans all retained snapshots by filename.")),
+                 T("在主窗口顶部输入文件名的一部分（或按 Ctrl+K），按回车。可在搜索窗口顶部按指定备份文件夹缩小范围，或勾选「完整文件名匹配」精确查找 a.txt。搜索覆盖保留的备份，范围仅限文件名。",
+                   "Type part of a filename in the top search bar (or press Ctrl+K) and press Enter. Filter by a specific backup folder at the top of the Search dialog, or check \"Exact filename\" to match an exact name such as a.txt. Search scans all retained snapshots by filename.")),
                 (T("区分同名文件和不同版本","Tell versions and duplicate names apart"),
-                 T("先看原始路径，再看最近备份时间。同一路径连续多次备份内容相同，只显示最近一次。要查看其中某个具体时间点，请回到主窗口时间轴。",
-                   "Check Original Path first, then Latest Snapshot. Consecutive snapshots with identical content at the same path are collapsed into the most recent one. Use the main Timeline to inspect an exact point in time.")),
-                (T("取回搜索结果","Restore from search results"),
-                 T("选中一行，核对下方的完整路径，点击「复制到…」。结果每页 100 项。如果只需筛选当前目录，请使用文件列表上方的「当前筛选」。",
-                   "Select a row, check the full path shown below the table, and click \"Copy to…\". Results show 100 items per page. To filter only the current directory, use the Filter box above the file list."))
+                 T("先看原始路径，再看最近备份时间。同一路径连续多次备份内容相同，只显示最近一次。双击或点「打开」会直接打开只读临时副本且不关闭搜索窗口，便于连续对比多个版本。",
+                   "Check Original Path first, then Latest Snapshot. Consecutive snapshots with identical content at the same path are collapsed into the most recent one. Double-clicking or clicking Open launches a verified read-only copy without closing Search so you can compare multiple versions in a row.")),
+                (T("定位到时间轴与取回结果","Show in Timeline and restore"),
+                 T("选中一行，核对下方的完整路径，可点击「定位到时间轴」让主窗口直接跳转到该时间点和目录并选中此文件，或直接点击「复制到…」取回该版本。结果每页 100 项；若只需筛选当前目录，可按 Ctrl+F 使用「当前筛选」。",
+                   "Select a row, check the full path shown below the table, and click \"Show in Timeline\" to jump directly to that snapshot and folder in the main window, or click \"Copy to…\" to restore it directly. Results show 100 items per page; press Ctrl+F to filter only the current folder."))
             ]);
 
         AddTopic(

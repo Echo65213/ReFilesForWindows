@@ -45,6 +45,7 @@ public sealed partial class Engine
         using var guard=WriterLock(stage.Location);
         var latest=source.History(0).FirstOrDefault();
         long transferred=0;
+        var verifiedObjects=new List<(string ObjectKey,long Change)>();
         string baseHash="";
         long baseBytes=0;
         if(latest!=null&&latest.BaseId.Length>0){
@@ -65,7 +66,10 @@ public sealed partial class Engine
                 string issues=Path.Combine(dir,"issues.jsonl");
                 using var held=Open(issues,true);
                 Stat(held);
-                File.Copy(issues,Path.Combine(newDir,"issues.jsonl"));
+                using var srcIssues=File.OpenRead(issues);
+                string dstIssues=Path.Combine(newDir,"issues.jsonl");
+                if(Transfer(srcIssues,"issues.jsonl",dstIssues)!=snap.IssuesHash)
+                    throw new IOException(L10n.T("异常明细日志校验失败：","Issue log checksum mismatch: ")+issues);
             }
             bool usesBase=baseHash.Length>0&&snap.BaseId==latest!.BaseId;
             Save(Path.Combine(newDir,"snapshot.json"),snap with {
@@ -79,6 +83,7 @@ public sealed partial class Engine
             rebuilt.Recover(staged,token);
             if(rebuilt.Inventory()!=inventory)
                 throw new IOException(L10n.T("迁移前后索引统计不一致","Repository inventory mismatch after migration"));
+            rebuilt.RecordVerifiedBatch(verifiedObjects);
         }
         Save(Path.Combine(stage.Location,"repository.json"),next.Identity);
         Limit(L10n.T("正在完成迁移","Finishing migration"));
@@ -146,8 +151,11 @@ public sealed partial class Engine
             }
             File.SetLastWriteTimeUtc(copy,entry.Modified);
             File.SetAttributes(copy,FileAttributes.ReadOnly);
+            using var copiedHandle=Open(copy);
+            var copiedStat=Stat(copiedHandle);
+            if(entry.Length>65536&&entry.ObjectKey.Length>0)verifiedObjects.Add((entry.ObjectKey,copiedStat.Change));
             transferred+=entry.Length+(entry.Streams?.Sum(x=>x.Length)??0);
-            return entry with {Index=DirId(copy)};
+            return entry with {Index=copiedStat.Id};
         }
     }
 }
