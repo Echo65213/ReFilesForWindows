@@ -28,7 +28,7 @@
     </Style>
    </DataGrid.Resources>
    <DataGrid.Columns>
-    <DataGridTextColumn Header="备份时间" Binding="{Binding BackupTime}" Width="190"/>
+    <DataGridTextColumn Header="最近备份时间" Binding="{Binding BackupTime}" Width="190"/>
     <DataGridTextColumn Header="文件名" Binding="{Binding Item.Name}" Width="1.3*" MinWidth="145"/>
     <DataGridTextColumn Header="原始路径" Binding="{Binding FullPath}" Width="2*" MinWidth="250"/>
     <DataGridTextColumn Header="修改时间" Binding="{Binding Item.Time}" Width="145"/>

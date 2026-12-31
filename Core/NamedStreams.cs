@@ -5,31 +5,41 @@ namespace TimeBackup;
 public sealed partial class Engine
 {
     // Use only names enumerated by NTFS for path construction, never paths from a manifest.
-    bool MatchesStreams(string path,StreamPart[] actual,StreamPart[]? saved)
+    bool MatchesStreams(string readPath,string logicalPath,StreamPart[] actual,StreamPart[]? saved)
     {
         if(actual.Length!=(saved?.Length??0))return false;
         for(int i=0;i<actual.Length;i++){
             var part=actual[i];
             if(part.Name!=saved![i].Name||part.Length!=saved[i].Length)return false;
-            using var source=File.OpenRead(path+":"+part.Name);
-            if(Transfer(source,path,null)!=saved[i].Hash)return false;
+            FileStream source;
+            try{source=new FileStream(readPath+":"+part.Name,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete,1,FileOptions.SequentialScan);}
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){throw ClassifySourceError(ex,logicalPath);}
+            using(source){
+                if(Transfer(source,logicalPath,null,sourceInput:true)!=saved[i].Hash)return false;
+            }
         }
         return true;
     }
 
-    void BackupStreams(string source,string dest,StreamPart[] parts,string target)
+    void BackupStreams(string readPath,string logicalPath,string dest,StreamPart[] parts,string target)
     {
         for(int i=0;i<parts.Length;i++){
             var part=parts[i];
             Space(target,part.Length);
-            using var input=File.OpenRead(source+":"+part.Name);
-            var path=dest+":"+part.Name;
-            var hash=Transfer(input,source,path);
-            using var check=File.OpenRead(path);
-            if(input.Position!=part.Length||check.Length!=part.Length||Transfer(check,dest,null)!=hash)
-                throw new IOException("附加数据流写入校验失败："+source+":"+part.Name);
-            parts[i]=part with {Hash=hash};
-            written+=part.Length;
+            FileStream input;
+            try{input=new FileStream(readPath+":"+part.Name,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete,1,FileOptions.SequentialScan);}
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){throw ClassifySourceError(ex,logicalPath);}
+            using(input){
+                var path=dest+":"+part.Name;
+                var hash=Transfer(input,logicalPath,path,sourceInput:true);
+                using var check=File.OpenRead(path);
+                if(input.Position!=part.Length)
+                    throw new SourceFileException("持续写入","备份期间附加数据流长度发生变化",retryable:true);
+                if(check.Length!=part.Length||Transfer(check,dest,null)!=hash)
+                    throw new IOException("附加数据流写入校验失败："+logicalPath+":"+part.Name);
+                parts[i]=part with {Hash=hash};
+                written+=part.Length;
+            }
         }
     }
 

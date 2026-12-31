@@ -17,27 +17,34 @@ internal sealed partial class DirectoryIndex
     {
         using var stop=ct.Register(()=>sqlite3_interrupt(db));
         ct.ThrowIfCancellationRequested();
-        Exec("BEGIN; CREATE TEMP TABLE matches(row_id INTEGER PRIMARY KEY,born INTEGER,ended INTEGER);");
-        // Materialize matching version IDs only. Never expand the entire snapshot × file history.
+        // Each version covers [born, ended). Only its last retained snapshot is needed.
+        Exec("BEGIN; CREATE TEMP TABLE matches(last_seq INTEGER,row_id INTEGER,PRIMARY KEY(last_seq,row_id)) WITHOUT ROWID;");
         var match=exact?"name=? COLLATE NOCASE":"instr(lower(name),lower(?))>0";
-        Run($"INSERT INTO matches SELECT row_id,born,coalesce(ended,9223372036854775807) FROM versions WHERE folder=0 AND {match}",term);
-        if(Number("SELECT count(*) FROM matches")==0)return [];
-
+        Run($"INSERT INTO matches SELECT coalesce(ended-1,(SELECT max(seq) FROM snapshots)),row_id FROM versions WHERE folder=0 AND {match}",term);
         var rows=Bind("""
-            SELECT s.header,v.entry,v.parent FROM snapshots s
-            CROSS JOIN matches m CROSS JOIN versions v
-            WHERE s.seq>=(SELECT min(born) FROM matches) AND s.seq<(SELECT max(ended) FROM matches)
-              AND m.born<=s.seq AND m.ended>s.seq AND v.row_id=m.row_id
-            ORDER BY s.seq DESC,m.row_id DESC LIMIT ? OFFSET ?
-            """,[count,offset]);
+            SELECT s.header,v.entry,v.parent,coalesce(n.entry,'') FROM matches m
+            CROSS JOIN versions v CROSS JOIN snapshots s
+            LEFT JOIN versions n ON n.parent=v.parent AND n.name=v.name AND n.born=v.ended AND n.folder=0
+            WHERE v.row_id=m.row_id AND s.seq=m.last_seq
+            ORDER BY m.last_seq DESC,m.row_id DESC
+            """,[]);
         var hits=new List<SearchHit>();
         var folders=new Dictionary<string,(string Parent,string Name)>();
         // A folder retains its Index across timestamp changes. A move or rename creates a new Index.
         var dirs=Bind("SELECT parent,entry FROM versions WHERE folder=1",[]);
-        while(Row(rows)){
+        while(hits.Count<count&&Row(rows)){
             ct.ThrowIfCancellationRequested();
-            var snap=Parse<Snapshot>(Text(rows));
             var file=Parse<Entry>(Text(rows,1));
+            // A timestamp-only change can create another row. Compare only adjacent versions
+            // so a deletion or a return to earlier contents starts a new run.
+            var following=Text(rows,3);
+            if(following.Length>0){
+                var next=Parse<Entry>(following);
+                if(file.Hash==next.Hash&&file.Length==next.Length&&
+                   (file.Streams??[]).SequenceEqual(next.Streams??[]))continue;
+            }
+            if(offset>0){offset--;continue;}
+            var snap=Parse<Snapshot>(Text(rows));
             var parent=Text(rows,2);
             var parts=new Stack<string>();
             while(parent!="root"){

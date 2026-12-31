@@ -22,22 +22,24 @@ public sealed partial class Engine
         checkedAt=timer.ElapsedMilliseconds;checkedBytes=written;
     }
 
-    string CopySource(FileStream input,string dest,string identity,string target,StreamPart[] streams)
+    (string Hash,string? ResumeKey) CopySource(FileStream input,string readPath,string logicalPath,string dest,string identity,string target,StreamPart[] streams)
     {
-        long length=input.Length;
+        long length;
+        try{length=input.Length;}
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){throw ClassifySourceError(ex,logicalPath);}
         if(length<Block){
             Space(target,length);
-            var hash=Transfer(input,input.Name,dest);
-            BackupStreams(input.Name,dest,streams,target);
+            var hash=Transfer(input,logicalPath,dest,sourceInput:true);
+            BackupStreams(readPath,logicalPath,dest,streams,target);
             written+=length;
-            return hash;
+            return (hash,null);
         }
 
         // The cache is never part of the visible timeline. A checkpoint is durable only
         // after the corresponding bytes are flushed. Rehash the prefix before reusing it.
         var cache=CheckDir(Directory.CreateDirectory(Path.Combine(target,".resume")).FullName);
         using var pin=Open(cache,true);
-        var key=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input.Name)));
+        var key=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(logicalPath)));
         var data=Path.Combine(cache,key+".data");
         var meta=Path.Combine(cache,key+".json");
         Checkpoint? state=File.Exists(meta)?Read<Checkpoint>(meta):null;
@@ -53,7 +55,7 @@ public sealed partial class Engine
         }else state=null;
 
         using var hashState=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var name=Path.GetFileName(input.Name);
+        var name=Path.GetFileName(logicalPath);
         string digest;
         if(state!=null&&File.GetAttributes(data).HasFlag(FileAttributes.ReadOnly))
             File.SetAttributes(data,FileAttributes.Normal);
@@ -73,7 +75,9 @@ public sealed partial class Engine
                 hashState.GetHashAndReset();
             }
             output.SetLength(offset);
-            output.Position=input.Position=offset;
+            output.Position=offset;
+            try{input.Position=offset;}
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){throw ClassifySourceError(ex,logicalPath);}
             ResumedBytes+=offset;
             void Commit(){
                 output.Flush(true);
@@ -84,8 +88,10 @@ public sealed partial class Engine
             long checkpoint=offset;
             while(input.Position<length){
                 long time=Stopwatch.GetTimestamp();
-                int n=input.Read(buffer,0,(int)Math.Min(buffer.Length,length-input.Position));
-                if(n==0)throw new EndOfStreamException("备份期间源文件缩短："+name);
+                int n;
+                try{n=input.Read(buffer,0,(int)Math.Min(buffer.Length,length-input.Position));}
+                catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){throw ClassifySourceError(ex,logicalPath);}
+                if(n==0)throw new SourceFileException("持续写入","备份期间源文件缩短："+name,retryable:true);
                 output.Write(buffer,0,n);
                 Measure(time);
                 hashState.AppendData(buffer,0,n);
@@ -99,13 +105,15 @@ public sealed partial class Engine
             }
             digest=Convert.ToHexString(hashState.GetHashAndReset());
         }
-        BackupStreams(input.Name,data,streams,target);
-        File.SetLastWriteTimeUtc(data,File.GetLastWriteTimeUtc(input.SafeFileHandle));
+        BackupStreams(readPath,logicalPath,data,streams,target);
+        DateTime modified;
+        try{modified=File.GetLastWriteTimeUtc(input.SafeFileHandle);}
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){throw ClassifySourceError(ex,logicalPath);}
+        File.SetLastWriteTimeUtc(data,modified);
         File.SetAttributes(data,FileAttributes.ReadOnly);
         Link(dest,data);
-        finished.Add(key);
         cachePath=cache;
-        return digest;
+        return (digest,key);
     }
 
     string? cachePath;

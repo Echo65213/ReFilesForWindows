@@ -1,0 +1,98 @@
+<Window x:Class="TimeBackup.HelpWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="使用帮助" Icon="ReFilesForWindowns.ico"
+ Width="680" Height="530" MinWidth="420" MinHeight="320" WindowStartupLocation="CenterOwner"
+ ShowInTaskbar="False" Background="#F3F6FA" FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="#1B2635" PreviewKeyDown="HelpKey">
+ <Window.Resources>
+  <Style x:Key="Heading" TargetType="TextBlock">
+   <Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Margin" Value="0,16,0,4"/><Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style x:Key="Body" TargetType="TextBlock">
+   <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="LineHeight" Value="24"/>
+   <Setter Property="Foreground" Value="#405269"/>
+  </Style>
+  <Style TargetType="TabItem">
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
+    <Border Name="Frame" Padding="12,8" Margin="0,0,4,8" CornerRadius="5" Background="Transparent">
+     <ContentPresenter ContentSource="Header" HorizontalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="#E7EDF5"/></Trigger>
+     <Trigger Property="IsSelected" Value="True"><Setter TargetName="Frame" Property="Background" Value="#DCECFD"/><Setter Property="Foreground" Value="#005598"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+ </Window.Resources>
+ <DockPanel Margin="16">
+  <TextBlock DockPanel.Dock="Bottom" Margin="4,10,4,0" FontSize="12" Foreground="#526378" Text="可以同时操作主窗口。按 Esc 关闭帮助。"/>
+  <TabControl x:Name="Topics" Background="White" BorderBrush="#D5DCE5" Padding="0">
+   <TabItem Header="第一次备份">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <StackPanel Margin="20,16,20,20">
+      <TextBlock FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Text="把重要文件夹备份到另一块磁盘"/>
+      <TextBlock Style="{StaticResource Heading}" Text="1   添加备份来源"/>
+      <TextBlock Style="{StaticResource Body}" Text="在主窗口点击「设置」，在左侧「备份来源」面板点击「＋ 添加文件夹」，选择文档、照片等本地 NTFS 文件夹。可以一次添加多个来源（支持多选移除或按 Delete 删除），注意各来源之间不要互相包含。"/>
+      <TextBlock Style="{StaticResource Heading}" Text="2   选择备份位置与计划"/>
+      <TextBlock Style="{StaticResource Body}" Text="在设置右侧「备份位置与计划」中，在另一块物理磁盘上新建专用的 NTFS 空文件夹（例如 E:\ReFiles）作为目标位置，并按需设置备份频率、性能模式、空间上限和可选 VSS。备份位置和来源不能互相包含。"/>
+      <TextBlock Style="{StaticResource Heading}" Text="3   保存并试一次"/>
+      <TextBlock Style="{StaticResource Body}" Text="选择备份频率，点击「保存设置」和「立即备份」。完成后，右侧时间轴会出现新记录。选择一个样本文件，点「复制到…」，在独立目录打开副本核对内容。"/>
+     </StackPanel>
+    </ScrollViewer>
+   </TabItem>
+   <TabItem Header="找回文件">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <StackPanel Margin="20,16,20,20">
+      <TextBlock FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Text="复制旧版本，保留当前文件"/>
+      <TextBlock Style="{StaticResource Heading}" Text="按时间查找"/>
+      <TextBlock Style="{StaticResource Body}" Text="比如早上保存的表格在下午被改错了。在右侧选择修改前成功备份的时间点，从左侧选择来源，打开文件所在的文件夹。误删文件也可以这样找回。"/>
+      <TextBlock Style="{StaticResource Heading}" Text="返回上一级"/>
+      <TextBlock Style="{StaticResource Body}" Text="点击路径里的文件夹名可以直接跳回该层。也可以点「↑ 返回上一级」、按鼠标回退侧键或 Alt + ←。文件列表获得焦点时还可以按 Backspace。"/>
+      <TextBlock Style="{StaticResource Heading}" Text="复制到独立位置"/>
+      <TextBlock Style="{StaticResource Body}" Text="勾选文件或文件夹，点「复制到…」。目标目录不能与来源或备份位置重叠。遇到同名项时，选「是」会自动编号保留两份，选「否」会跳过整个同名项。"/>
+     </StackPanel>
+    </ScrollViewer>
+   </TabItem>
+   <TabItem Header="全局搜索">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <StackPanel Margin="20,16,20,20">
+      <TextBlock FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Text="只记得文件名时怎么找"/>
+      <TextBlock Style="{StaticResource Heading}" Text="跨文件夹和时间点搜索"/>
+      <TextBlock Style="{StaticResource Body}" Text="在主窗口顶部输入文件名的一部分，按回车。要精确查找 a.txt，可勾选「完整文件名匹配」再搜索。搜索覆盖保留的备份，范围仅限文件名。"/>
+      <TextBlock Style="{StaticResource Heading}" Text="区分同名文件和不同版本"/>
+      <TextBlock Style="{StaticResource Body}" Text="先看原始路径，再看最近备份时间。同一路径连续多次备份内容相同，只显示最近一次。要查看其中某个具体时间点，请回到主窗口时间轴。"/>
+      <TextBlock Style="{StaticResource Heading}" Text="取回搜索结果"/>
+      <TextBlock Style="{StaticResource Body}" Text="选中一行，核对下方的完整路径，点击「复制到…」。结果每页 100 项。如果只需筛选当前目录，请使用文件列表上方的「当前筛选」。"/>
+     </StackPanel>
+    </ScrollViewer>
+   </TabItem>
+   <TabItem Header="自动备份">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <StackPanel Margin="20,16,20,20">
+      <TextBlock FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Text="设置备份频率和后台运行方式"/>
+      <TextBlock Style="{StaticResource Heading}" Text="自动启动和定时备份"/>
+      <TextBlock Style="{StaticResource Body}" Text="勾选「开机自动启动」后，登录 Windows 时程序会进入托盘。还需选择每 15 分钟、每 30 分钟、每小时或每天的备份计划。「仅手动」不会定时执行。"/>
+      <TextBlock Style="{StaticResource Heading}" Text="暂停、继续、异常日志和退出"/>
+      <TextBlock Style="{StaticResource Body}" Text="关闭主窗口后，程序仍在托盘运行。右键托盘图标可以暂停、继续、查看异常日志或退出。退出后定时任务会停止。手动备份完成会提示结果；定时备份完全成功时保持安静，若出现部分文件未更新或整轮失败会通过托盘通知提醒。"/>
+      <TextBlock Style="{StaticResource Heading}" Text="选择性能模式"/>
+      <TextBlock Style="{StaticResource Body}" Text="日常办公可选「智能」，空闲时会提高速度。磁盘繁忙时选「轻量」，首次备份且电脑空闲时可选「高速」。每轮仍需扫描来源目录。"/>
+     </StackPanel>
+    </ScrollViewer>
+   </TabItem>
+   <TabItem Header="空间与安全">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <StackPanel Margin="20,16,20,20">
+      <TextBlock FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Text="管理备份空间，检查文件是否可读"/>
+      <TextBlock Style="{StaticResource Heading}" Text="增量备份"/>
+      <TextBlock Style="{StaticResource Body}" Text="首次完整复制，以后复用未变化的文件。修改后的文件整份保存，大文件支持断点续传。请勿手动删除备份目录中的文件，多个时间点可能共用它们。"/>
+      <TextBlock Style="{StaticResource Heading}" Text="空间上限"/>
+      <TextBlock Style="{StaticResource Body}" Text="0 表示不限。累计超限时，程序会从最早的时间点开始永久清理。若最新一份完整备份也放不下，本轮会失败并保留历史。临时写入仍需额外磁盘空间。"/>
+      <TextBlock Style="{StaticResource Heading}" Text="检查完整性"/>
+      <TextBlock Style="{StaticResource Body}" Text="在时间轴选择一条记录，点击「检查完整性」。备份以明文保存，请保护好备份磁盘。备份前保存重要文档，重要数据建议另留一份独立副本。"/>
+      <TextBlock Style="{StaticResource Heading}" Text="文件被占用、异常日志与 VSS"/>
+      <TextBlock Style="{StaticResource Body}" Text="单个文件被独占占用、权限不足或持续写入时，程序会自动短暂重试；仍无法读取时，已有历史版本的文件会沿用上次有效版本（绝不会误判为删除，也不会被配额清理误删），没有历史版本的新文件会跳过并记录。若目录无法读取、历史对象损坏或目标盘异常，整轮仍会停止以防漏备。时间轴绿点表示完整成功，橙点表示部分文件未更新，可在主窗口点击「异常日志」或「查看异常详情」查看明细（备份盘断开时仍可查看本机失败日志）。如需备份正在使用的文件，可在设置右侧开启「启用 Windows 卷影快照（VSS）」（默认关闭，需右键以管理员身份运行）。"/>
+     </StackPanel>
+    </ScrollViewer>
+   </TabItem>
+  </TabControl>
+ </DockPanel>
+</Window>

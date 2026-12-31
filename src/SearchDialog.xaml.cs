@@ -53,7 +53,7 @@ partial class SearchDialog : Window
             Next.IsEnabled=hits.Length>Size;
             Results.ItemsSource=hits.Length>Size?hits[..Size]:hits;
             if(hits.Length>0)Results.ScrollIntoView(hits[0]);
-            Status.Text=hits.Length==0?"没有匹配的文件":$"第 {page+1} 页 · 本页 {Results.Items.Count} 项，按备份时间倒序";
+            Status.Text=hits.Length==0?"没有匹配的文件":$"第 {page+1} 页 · 本页 {Results.Items.Count} 项，已合并连续相同版本";
         }catch(Exception ex){if(!ct.IsCancellationRequested)Status.Text="搜索失败："+ex.Message;}
         finally{if(query==pending)query=null;}
     }

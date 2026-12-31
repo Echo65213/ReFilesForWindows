@@ -43,6 +43,7 @@ sealed class Program : Application
         var menu=new Forms.ContextMenuStrip();
         menu.Items.Add("打开 ReFilesForWindowns",null,(_,_)=>ShowWindow());
         menu.Items.Add("立即备份",null,(_,_)=>Backup());
+        menu.Items.Add("异常日志",null,(_,_)=>{ShowWindow();window?.ShowLogs();});
         var pause=menu.Items.Add("暂停 / 继续",null,(_,_)=>TogglePause());
         menu.Items.Add("设置",null,(_,_)=>{ShowWindow();window?.Edit();});
         menu.Items.Add("退出",null,(_,_)=>{
@@ -55,7 +56,7 @@ sealed class Program : Application
         tray=new Forms.NotifyIcon{Icon=trayIcon,Text="ReFilesForWindowns",ContextMenuStrip=menu,Visible=true};
         tray.DoubleClick+=(_,_)=>ShowWindow();
         Exit+=(_,_)=>{tray.Dispose();trayIcon.Dispose();iconStream.Dispose();menu.Dispose();};
-        alarm.Tick+=(_,_)=>{alarm.Stop();if(!Busy&&!Paused)Backup();};
+        alarm.Tick+=(_,_)=>{alarm.Stop();if(!Busy&&!Paused)Backup(scheduled:true);};
         try{
             Paused=File.Exists(PauseFile);
             if(File.Exists(Settings)){
@@ -115,16 +116,58 @@ sealed class Program : Application
         alarm.Start();
     }
     public void Cancel(){cancel?.Cancel();Message="正在取消…";Changed?.Invoke();}
-    public void Backup()
+    static void TryRecordRun(RunRecord record)
+    {
+        try{RecordRun(record);}catch{}
+    }
+    static string FormatWritten(long bytes)=>bytes<1048576?$"{bytes/1024d:N1} KB":bytes<1073741824?$"{bytes/1048576d:N2} MB":$"{bytes/1073741824d:N2} GB";
+    static string FormatDuration(TimeSpan d)=>d.TotalSeconds<1?"<1 秒":d.TotalMinutes<1?$"{(int)Math.Round(d.TotalSeconds)} 秒":$"{(int)d.TotalMinutes} 分 {d.Seconds} 秒";
+
+    public void Backup(bool scheduled=false)
     {
         if(Plan==null){ShowWindow();window?.Edit();return;}
         var plan=Plan;
+        Snapshot? produced=null;
+        var runStart=DateTime.UtcNow;
         Execute(engine=>{
-            var s=engine.Backup(plan);
-            return engine.CacheWarning??$"完成 · 写入 {s.Written/1048576d:N1} MiB · 续传复用 {engine.ResumedBytes/1048576d:N1} MiB · 复用 {s.Linked:N0} 个 · 清理 {engine.RemovedSnapshots} 个时间点";
-        },true);
+            try{
+                var s=engine.Backup(plan);
+                produced=s;
+                var msg=engine.CacheWarning??(s.Partial
+                    ?$"部分文件未更新 · 扫描 {s.Scanned:N0} · 新增 {s.Copied:N0} · 复用 {s.Linked:N0} · 沿用历史 {s.Carried:N0} · 未能备份 {s.Skipped:N0} · 写入 {FormatWritten(s.Written)}"
+                    :$"完成 · 写入 {s.Written/1048576d:N1} MiB · 续传复用 {engine.ResumedBytes/1048576d:N1} MiB · 复用 {s.Linked:N0} 个 · 清理 {engine.RemovedSnapshots} 个时间点");
+                TryRecordRun(new RunRecord(s.Start,s.End,plan.Target,s.Partial?"Partial":"Success",s.Id,
+                    s.Scanned,s.Copied,s.Linked,s.Carried,s.Skipped,s.Written,s.UsedVss,msg));
+                return msg;
+            }catch(Exception ex) when(ex is not OperationCanceledException){
+                TryRecordRun(new RunRecord(runStart,DateTime.UtcNow,plan.Target,"Failed","",0,0,0,0,0,0,plan.UseVss,ex.Message));
+                throw;
+            }
+        },backup:true,notifyBackup:!scheduled,onBackupDone:(engine,msg)=>{
+            if(produced is not Snapshot s)return;
+            if(!s.Partial){
+                if(scheduled)return;
+                bool warning=engine.CacheWarning!=null;
+                string title=warning?"备份完成，清理未完成":"备份完成";
+                if(window!=null)MessageBox.Show(window,msg,title,MessageBoxButton.OK,warning?MessageBoxImage.Warning:MessageBoxImage.Information);
+                else tray?.ShowBalloonTip(5000,title,msg,warning?Forms.ToolTipIcon.Warning:Forms.ToolTipIcon.Info);
+                return;
+            }
+            var detail=
+                $"本次扫描：{s.Scanned:N0} 个文件\n"+
+                $"新增备份：{s.Copied:N0} 个 · 增量复用：{s.Linked:N0} 个\n"+
+                $"沿用历史版本：{s.Carried:N0} 个 · 未能备份：{s.Skipped:N0} 个\n"+
+                $"本次写入：{FormatWritten(s.Written)} · 备份耗时：{FormatDuration(s.End-s.Start)}"+
+                (engine.CacheWarning!=null?$"\n\n{engine.CacheWarning}":"");
+            if(!scheduled&&window!=null){
+                var ask=MessageBox.Show(window,detail+"\n\n是否立即查看异常详情？","备份完成，部分文件未更新",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.Yes);
+                if(ask==MessageBoxResult.Yes)window.ShowLogs(s.Id);
+            }else{
+                tray?.ShowBalloonTip(5000,"备份完成，部分文件未更新",$"沿用历史 {s.Carried} 个，未能备份 {s.Skipped} 个，请打开异常日志查看详情。",Forms.ToolTipIcon.Warning);
+            }
+        });
     }
-    public async void Execute(Func<Engine,string> job,bool backup=false,string? copyDestination=null)
+    public async void Execute(Func<Engine,string> job,bool backup=false,string? copyDestination=null,bool notifyBackup=false,Action<Engine,string>? onBackupDone=null)
     {
         if(Busy||Paused)return;
         alarm.Stop();
@@ -133,11 +176,14 @@ sealed class Program : Application
         Changed?.Invoke();
         var progress=new Progress<string>(name=>{if(Busy){Message="正在处理  ·  "+name;Changed?.Invoke();}});
         var engine=new Engine(cancel.Token,((IProgress<string>)progress).Report,()=>Paused);
-        string? copySummary=null;
+        string? summary=null;
+        bool succeeded=false;
         try{
             Message=await Task.Run(()=>job(engine));
+            succeeded=true;
             if(backup)failures=0;
-            if(copyDestination!=null)copySummary=$"{Message}\n\n目标文件夹：\n{copyDestination}";
+            if(copyDestination!=null)summary=$"{Message}\n\n目标文件夹：\n{copyDestination}";
+            else if(notifyBackup&&onBackupDone==null)summary=Message;
         }catch(OperationCanceledException){Message="已取消，完整快照不受影响，大文件断点保留供重试";}
         catch(Exception ex){
             if(backup)failures++;
@@ -149,9 +195,14 @@ sealed class Program : Application
             if(exiting)Shutdown();
             else {Schedule(!backup);Changed?.Invoke();if(backup)window?.LoadHistory();}
         }
-        if(copySummary!=null&&!exiting){
-            if(window!=null)MessageBox.Show(window,copySummary,"复制完成",MessageBoxButton.OK,MessageBoxImage.Information);
-            else tray?.ShowBalloonTip(5000,"复制完成",Message,Forms.ToolTipIcon.Info);
+        if(succeeded&&!exiting){
+            if(onBackupDone!=null){onBackupDone(engine,Message);return;}
+            if(summary!=null){
+                bool warning=notifyBackup&&engine.CacheWarning!=null;
+                string title=notifyBackup?(warning?"备份完成，清理未完成":"备份完成"):"复制完成";
+                if(window!=null)MessageBox.Show(window,summary,title,MessageBoxButton.OK,warning?MessageBoxImage.Warning:MessageBoxImage.Information);
+                else tray?.ShowBalloonTip(5000,title,Message,warning?Forms.ToolTipIcon.Warning:Forms.ToolTipIcon.Info);
+            }
         }
     }
 }

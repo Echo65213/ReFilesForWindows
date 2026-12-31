@@ -1,7 +1,9 @@
 using System;
+using System.Diagnostics;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Microsoft.Win32;
 namespace TimeBackup;
 partial class SettingsDialog : Window
@@ -20,20 +22,56 @@ partial class SettingsDialog : Window
         Hour.SelectedIndex=p?.Hour??20;
         Freq.SelectedIndex=Array.IndexOf(intervals,p?.Minutes??60);
         Login.IsChecked=p?.Login??false;
-        if(p==null)return;
-        Quota.Text=(p.QuotaBytes/1073741824m).ToString("0.########");
-        Target.Text=p.Target;
-        foreach(var s in p.Sources)Paths.Items.Add(s.Path);
+        UseVss.IsChecked=p?.UseVss??false;
+        if(p!=null){
+            Quota.Text=(p.QuotaBytes/1073741824m).ToString("0.########");
+            Target.Text=p.Target;
+            foreach(var s in p.Sources)Paths.Items.Add(s.Path);
+        }
+        UpdateSourceState();
     }
-    void FrequencyChanged(object sender,SelectionChangedEventArgs e)=>Hour.Visibility=Freq.SelectedIndex==4?Visibility.Visible:Visibility.Hidden;
-    void Add(object sender,RoutedEventArgs e){
+    void UpdateSourceState()
+    {
+        SourceCount.Text=$"已添加 {Paths.Items.Count} 个";
+        EmptyPathsHint.Visibility=Paths.Items.Count==0?Visibility.Visible:Visibility.Collapsed;
+        RemoveButton.IsEnabled=Paths.SelectedItems.Count>0;
+    }
+    void FrequencyChanged(object sender,SelectionChangedEventArgs e)=>Hour.Visibility=Freq.SelectedIndex==4?Visibility.Visible:Visibility.Collapsed;
+    void PathsSelectionChanged(object sender,SelectionChangedEventArgs e)=>RemoveButton.IsEnabled=Paths.SelectedItems.Count>0;
+    void PathsKey(object sender,KeyEventArgs e)
+    {
+        if(e.Key==Key.Delete&&Paths.SelectedItems.Count>0){e.Handled=true;RemoveSelected();}
+    }
+    void Add(object sender,RoutedEventArgs e)
+    {
         var dialog=new OpenFolderDialog{Multiselect=true,Title="选择一个或多个来源"};
-        if(dialog.ShowDialog(this)==true)foreach(var path in dialog.FolderNames)Paths.Items.Add(path);
+        if(dialog.ShowDialog(this)!=true)return;
+        foreach(var path in dialog.FolderNames){
+            if(!Paths.Items.Cast<string>().Any(x=>string.Equals(x,path,StringComparison.OrdinalIgnoreCase)))
+                Paths.Items.Add(path);
+        }
+        UpdateSourceState();
     }
-    void Remove(object sender,RoutedEventArgs e){if(Paths.SelectedIndex>=0)Paths.Items.RemoveAt(Paths.SelectedIndex);}
-    void Pick(object sender,RoutedEventArgs e){
+    void Remove(object sender,RoutedEventArgs e)=>RemoveSelected();
+    void RemoveSelected()
+    {
+        var selected=Paths.SelectedItems.Cast<string>().ToArray();
+        foreach(var item in selected)Paths.Items.Remove(item);
+        UpdateSourceState();
+    }
+    void Pick(object sender,RoutedEventArgs e)
+    {
         var dialog=new OpenFolderDialog{Title="选择专用空目录，或已有的 ReFilesForWindowns 目录"};
         if(dialog.ShowDialog(this)==true)Target.Text=dialog.FolderName;
+    }
+    void OpenProject(object sender,System.Windows.Navigation.RequestNavigateEventArgs e)
+    {
+        e.Handled=true;
+        try{
+            Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri){UseShellExecute=true});
+        }catch(System.ComponentModel.Win32Exception){
+            MessageBox.Show(this,$"无法打开默认浏览器，请手动访问：\n{e.Uri}","GitHub 项目主页",MessageBoxButton.OK,MessageBoxImage.Warning);
+        }
     }
     void SaveClick(object sender,RoutedEventArgs e)
     {
@@ -45,7 +83,7 @@ partial class SettingsDialog : Window
             long quota=(long)(gib*1073741824m);
             if(quota>0&&(quota!=app.Plan?.QuotaBytes||Target.Text!=app.Plan?.Target)&&
                 MessageBox.Show(this,$"上限为 {gib} GiB。下次备份成功后，超限时将永久删除最早的时间点和不再使用的文件。是否启用？","确认自动清理",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-            var p=Storage.Configure(Target.Text.Trim(),Paths.Items.Cast<string>(),intervals[Freq.SelectedIndex],Hour.SelectedIndex,Login.IsChecked==true) with {Speed=Speed.SelectedIndex,QuotaBytes=quota};
+            var p=Storage.Configure(Target.Text.Trim(),Paths.Items.Cast<string>(),intervals[Freq.SelectedIndex],Hour.SelectedIndex,Login.IsChecked==true) with {Speed=Speed.SelectedIndex,QuotaBytes=quota,UseVss=UseVss.IsChecked==true};
             app.Apply(p);
             DialogResult=true;
         }catch(Exception ex){MessageBox.Show(this,ex.Message,"无法保存设置");}

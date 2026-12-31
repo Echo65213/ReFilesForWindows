@@ -6,11 +6,43 @@ using Microsoft.Win32.SafeHandles;
 namespace TimeBackup;
 
 public record Source(string Path,string Alias,string Identity);
-public record Plan(string Target,string Identity,Source[] Sources,int Minutes=60,int Hour=20,bool Login=false,int Speed=0,long QuotaBytes=0);
-public record Snapshot(string Id,DateTime Start,DateTime End,Plan Plan,long Copied,long Linked,long Written,string RootHash,long First=1,string BaseId="",string BaseHash="",long BaseBytes=0)
+public record Plan(string Target,string Identity,Source[] Sources,int Minutes=60,int Hour=20,bool Login=false,int Speed=0,long QuotaBytes=0,bool UseVss=false);
+public record Snapshot(string Id,DateTime Start,DateTime End,Plan Plan,long Copied,long Linked,long Written,string RootHash,long First=1,string BaseId="",string BaseHash="",long BaseBytes=0,long Carried=0,long Skipped=0,string IssuesHash="",bool UsedVss=false)
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public string Label=>Start.ToLocalTime().ToString("MM/dd   HH:mm:ss.fff");
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long IssueCount=>Carried+Skipped;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Partial=>IssueCount>0;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long Scanned=>Copied+Linked+Carried+Skipped;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string StatusText=>Partial?$"部分文件未更新（沿用历史 {Carried}，未能备份 {Skipped}）":"完整备份成功";
+}
+public record BackupIssue(string Path,string SourceAlias,string Kind,string Action,string Reason,bool KeptHistory);
+public record RunRecord(DateTime Start,DateTime End,string Target,string Status,string SnapshotId,long Scanned,long Copied,long Linked,long Carried,long Skipped,long Written,bool UsedVss,string Message)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string TimeText=>Start.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss");
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string StatusLabel=>Status switch {"Partial"=>"部分未更新","Failed"=>"备份失败",_=>"完整成功"};
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DurationText
+    {
+        get{
+            var d=End-Start;
+            if(d.TotalSeconds<1)return "<1 秒";
+            if(d.TotalMinutes<1)return $"{(int)Math.Round(d.TotalSeconds)} 秒";
+            return $"{(int)d.TotalMinutes} 分 {d.Seconds} 秒";
+        }
+    }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string WrittenText=>Written<1048576?$"{Written/1024d:N1} KB":Written<1073741824?$"{Written/1048576d:N2} MB":$"{Written/1073741824d:N2} GB";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string CountsText=>Status=="Failed"?"—":$"{Scanned:N0} / {Copied:N0} / {Linked:N0}";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string IssueSummaryText=>Status=="Failed"?"失败":Carried==0&&Skipped==0?"无":$"沿用 {Carried} / 跳过 {Skipped}";
 }
 public record StreamPart(string Name,long Length,string Hash);
 public record Entry(string Name,bool Folder,long Length,DateTime Modified,string Identity,string Hash,string Index="",[property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StreamPart[]? Streams=null,string ObjectKey="")
@@ -36,7 +68,11 @@ public static class Storage
     struct Info {public uint Attr,CL,CH,AL,AH,WL,WH,Serial,High,Low,Links,IdH,IdL;}
     [StructLayout(LayoutKind.Sequential)]
     struct Basic {public long Created,Access,Write,Change;public uint Attr;}
-    static Exception Error(string p)=>new IOException(p+" · "+new Win32Exception(Marshal.GetLastWin32Error()).Message);
+    static Exception Error(string p)
+    {
+        int code=Marshal.GetLastWin32Error();
+        return new IOException(p+" · "+new Win32Exception(code).Message,unchecked((int)(0x80070000u|(uint)code)));
+    }
     public static SafeFileHandle Open(string path,bool pin=false)
     {
         var h=CreateFileW(path,128,pin?3u:7u,IntPtr.Zero,3,0x02200000,IntPtr.Zero);
@@ -108,6 +144,46 @@ public static class Storage
     }
     public static bool Overlap(string a,string b)=>(a+"\\").StartsWith(b+"\\",StringComparison.OrdinalIgnoreCase)||(b+"\\").StartsWith(a+"\\",StringComparison.OrdinalIgnoreCase);
     public static readonly string Home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TimeBackup");
+    public static string RunLogFile=>Path.Combine(Home,"runs-v3.jsonl");
+    static readonly object RunLogGate=new();
+    public static void RecordRun(RunRecord record,string? logPath=null)
+    {
+        var path=logPath??RunLogFile;
+        lock(RunLogGate){
+            var dir=Path.GetDirectoryName(path);
+            if(!string.IsNullOrEmpty(dir))Directory.CreateDirectory(dir);
+            if(File.Exists(path)&&File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("运行日志路径异常："+path);
+            var line=JsonSerializer.Serialize(record)+Environment.NewLine;
+            File.AppendAllText(path,line);
+            var lines=File.ReadAllLines(path);
+            if(lines.Length>600){
+                var kept=lines[^500..];
+                var tmp=path+"."+Guid.NewGuid().ToString("N");
+                File.WriteAllLines(tmp,kept);
+                File.Replace(tmp,path,null);
+            }
+        }
+    }
+    public static RunRecord[] LoadRuns(string? target=null,string? logPath=null)
+    {
+        var path=logPath??RunLogFile;
+        lock(RunLogGate){
+            if(!File.Exists(path)||File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))return [];
+            var list=new List<RunRecord>();
+            foreach(var line in File.ReadLines(path)){
+                if(string.IsNullOrWhiteSpace(line))continue;
+                try{
+                    var item=JsonSerializer.Deserialize<RunRecord>(line);
+                    if(item==null)continue;
+                    if(target!=null&&!string.Equals(item.Target,target,StringComparison.OrdinalIgnoreCase))continue;
+                    list.Add(item);
+                }catch(JsonException){}
+            }
+            list.Reverse();
+            return list.ToArray();
+        }
+    }
     public static Plan Configure(string target,IEnumerable<string> paths,int minutes,int hour,bool login)
     {
         var t=CheckDir(target);
@@ -179,5 +255,18 @@ public static class Storage
         }
         using var reader=new DirectoryIndex(p.Target);
         foreach(var snapshot in reader.History(skip))yield return snapshot;
+    }
+    public static BackupIssue[] Issues(Plan p,string snapshotId)
+    {
+        CheckRepo(p);
+        var path=DirectoryIndex.Database(p.Target);
+        if(!File.Exists(path)||File.Exists(DirectoryIndex.Pending(p.Target))){
+            if(!Directory.Exists(Path.Combine(p.Target,"versions")))return [];
+            using var guard=WriterLock(p.Target);
+            using var rebuild=new DirectoryIndex(p.Target,true);
+            rebuild.Recover(p,default);
+        }
+        using var reader=new DirectoryIndex(p.Target);
+        return reader.Issues(snapshotId);
     }
 }

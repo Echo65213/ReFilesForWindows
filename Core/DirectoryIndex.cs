@@ -32,7 +32,6 @@ internal sealed partial class DirectoryIndex : IDisposable
     [DllImport(Sqlite,CallingConvention=CallingConvention.Cdecl)]
     static extern IntPtr sqlite3_errmsg(IntPtr db);
 
-
     [DllImport(Sqlite,CallingConvention=CallingConvention.Cdecl)]
     static extern long sqlite3_column_int64(IntPtr statement,int col);
     [DllImport(Sqlite,CallingConvention=CallingConvention.Cdecl)]
@@ -51,14 +50,18 @@ internal sealed partial class DirectoryIndex : IDisposable
         CREATE INDEX expires ON versions(ended);
         CREATE INDEX births ON versions(born);
         CREATE TABLE garbage(kind TEXT NOT NULL, item TEXT NOT NULL);
-        PRAGMA user_version=3;
+        CREATE TABLE issues(seq INTEGER NOT NULL, idx INTEGER NOT NULL, item TEXT NOT NULL, PRIMARY KEY(seq, idx));
+        PRAGMA user_version=4;
         """;
     readonly Dictionary<string,IntPtr> commands=[];
+    readonly List<BackupIssue> pendingIssues=[];
     readonly string target;
     IntPtr db;
     StreamWriter? log;
-    long seq;
+    string pendingDir="";
+    long seq,schemaVersion;
     public string Id {get;private set;}="";
+    public string IssuesHash {get;private set;}="";
 
     internal record Delta(string Parent,string Name,Entry? Item);
     public static string Database(string target)=>Path.Combine(target,"database","catalog.db");
@@ -81,7 +84,7 @@ internal sealed partial class DirectoryIndex : IDisposable
             Exec("PRAGMA trusted_schema=OFF;PRAGMA cache_size=-4096;PRAGMA temp_store=FILE;");
             var version=Number("PRAGMA user_version");
             if(writer){
-                if(version!=0&&version!=3)throw new IOException("索引版本不受支持");
+                if(version is not (0 or 3 or 4))throw new IOException("索引版本不受支持");
                 if(version==0)Exec("PRAGMA auto_vacuum=FULL");
                 if(Scalar("PRAGMA journal_mode=WAL")!="wal")throw new IOException("无法启用 SQLite WAL");
                 Exec("PRAGMA synchronous=FULL;");
@@ -89,11 +92,15 @@ internal sealed partial class DirectoryIndex : IDisposable
                     Exec("BEGIN IMMEDIATE;"+Schema);
                     Run("INSERT INTO repository VALUES(?)",DirId(target));
                     Exec("COMMIT");
-                    version=3;
+                    version=4;
+                }else if(version==3){
+                    Exec("BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS issues(seq INTEGER NOT NULL, idx INTEGER NOT NULL, item TEXT NOT NULL, PRIMARY KEY(seq, idx)); PRAGMA user_version=4; COMMIT;");
+                    version=4;
                 }
             }
-            if(version!=3||Scalar("SELECT identity FROM repository")!=DirId(target))
+            if(version is not (3 or 4)||Scalar("SELECT identity FROM repository")!=DirId(target))
                 throw new IOException("索引版本或仓库身份不匹配");
+            schemaVersion=version;
             seq=Number("SELECT coalesce(max(seq),0) FROM snapshots");
         }catch{Dispose();throw;}
     }
@@ -155,6 +162,17 @@ internal sealed partial class DirectoryIndex : IDisposable
             }
         }finally{sqlite3_finalize(stmt);}
     }
+    public BackupIssue[] Issues(string id)
+    {
+        if(schemaVersion<4)return [];
+        long at=Number("SELECT seq FROM snapshots WHERE id=?",id);
+        var stmt=Bind("SELECT item FROM issues WHERE seq=? ORDER BY idx",[at],false);
+        var list=new List<BackupIssue>();
+        try{
+            while(Row(stmt))list.Add(Parse<BackupIssue>(Text(stmt)));
+        }finally{sqlite3_finalize(stmt);}
+        return list.ToArray();
+    }
     public IEnumerable<Entry> Children(string id,string parent,CancellationToken ct,int skip=0)
     {
         long at=Number("SELECT seq FROM snapshots WHERE id=?",id);
@@ -175,8 +193,14 @@ internal sealed partial class DirectoryIndex : IDisposable
     public void CheckIndex(Snapshot s)
     {
         if(Scalar("PRAGMA quick_check")!="ok")throw new IOException("SQLite 索引自检失败");
-        if(Hash(Path.Combine(CheckDir(Root(s.Plan,s.Id)),"changes.jsonl"))!=s.RootHash)
+        var dir=CheckDir(Root(s.Plan,s.Id));
+        if(Hash(Path.Combine(dir,"changes.jsonl"))!=s.RootHash)
             throw new IOException("当前快照的增量日志校验失败");
+        if(s.IssuesHash.Length>0){
+            var issueFile=Path.Combine(dir,"issues.jsonl");
+            if(!File.Exists(issueFile)||Hash(issueFile)!=s.IssuesHash)
+                throw new IOException("当前快照的异常明细日志校验失败");
+        }
     }
 
     public Entry Lookup(string id,string parent,string name)
@@ -192,15 +216,16 @@ internal sealed partial class DirectoryIndex : IDisposable
         }finally{sqlite3_reset(stmt);}
     }
 
-    public Entry? Find(string parent,string name)
+    public (long RowId,Entry Item)? FindEntry(string parent,string name)
     {
         var stmt=Bind("SELECT row_id,entry FROM versions WHERE parent=? AND name=? AND ended IS NULL",[parent,name]);
         try{
             if(!Row(stmt))return null;
-            Run("INSERT INTO seen VALUES(?)",sqlite3_column_int64(stmt,0));
-            return Parse<Entry>(Text(stmt,1));
+            return (sqlite3_column_int64(stmt,0),Parse<Entry>(Text(stmt,1)));
         }finally{sqlite3_reset(stmt);}
     }
+    public void MarkSeen(long rowId)=>Run("INSERT OR IGNORE INTO seen VALUES(?)",rowId);
+    public void AddIssue(BackupIssue issue)=>pendingIssues.Add(issue);
     void Apply(Delta delta,int encoded=0)
     {
         Run("UPDATE versions SET ended=? WHERE parent=? AND name=? AND ended IS NULL",seq,delta.Parent,delta.Name);
@@ -222,6 +247,9 @@ internal sealed partial class DirectoryIndex : IDisposable
         Exec("CREATE TEMP TABLE seen(id INTEGER PRIMARY KEY);BEGIN IMMEDIATE;");
         seq++;
         Id=$"v3_{seq:D14}_{Guid.NewGuid():N}";
+        pendingDir=pending;
+        pendingIssues.Clear();
+        IssuesHash="";
         log=new StreamWriter(new FileStream(Path.Combine(pending,"changes.jsonl"),FileMode.CreateNew));
     }
     public string Seal(CancellationToken ct)
@@ -240,6 +268,16 @@ internal sealed partial class DirectoryIndex : IDisposable
         log.Flush();
         ((FileStream)log.BaseStream).Flush(true);
         log.Dispose();log=null;
+        if(pendingIssues.Count>0){
+            var issuePath=Path.Combine(pendingDir,"issues.jsonl");
+            using(var fs=new FileStream(issuePath,FileMode.CreateNew))
+            using(var writer=new StreamWriter(fs)){
+                foreach(var issue in pendingIssues)writer.WriteLine(JsonSerializer.Serialize(issue));
+                writer.Flush();
+                fs.Flush(true);
+            }
+            IssuesHash=Hash(issuePath);
+        }else IssuesHash="";
         return Hash(path);
     }
     static string Hash(string file)
@@ -251,8 +289,12 @@ internal sealed partial class DirectoryIndex : IDisposable
     public void Commit(Snapshot snapshot)
     {
         var dir=Root(snapshot.Plan,snapshot.Id);
-        long bytes=new FileInfo(Path.Combine(dir,"snapshot.json")).Length+new FileInfo(Path.Combine(dir,"changes.jsonl")).Length;
+        var issueFile=Path.Combine(dir,"issues.jsonl");
+        long bytes=new FileInfo(Path.Combine(dir,"snapshot.json")).Length+new FileInfo(Path.Combine(dir,"changes.jsonl")).Length+(File.Exists(issueFile)?new FileInfo(issueFile).Length:0);
         Run("INSERT INTO snapshots VALUES(?,?,?,?)",seq,snapshot.Id,JsonSerializer.Serialize(snapshot),bytes);
+        for(int i=0;i<pendingIssues.Count;i++)
+            Run("INSERT INTO issues VALUES(?,?,?)",seq,i,JsonSerializer.Serialize(pendingIssues[i]));
+        pendingIssues.Clear();
         Retire(snapshot);
         Exec("COMMIT");
     }
@@ -280,7 +322,7 @@ internal sealed partial class DirectoryIndex : IDisposable
         if(seq<floor-1){
             var anchor=Path.Combine(CheckDir(Root(p,latest.BaseId)),"baseline.jsonl");
             if(Hash(anchor)!=latest.BaseHash)throw new IOException("历史基线校验失败");
-            Exec("BEGIN IMMEDIATE; DELETE FROM snapshots; DELETE FROM versions;");
+            Exec("BEGIN IMMEDIATE; DELETE FROM snapshots; DELETE FROM versions; DELETE FROM issues;");
             seq=floor-1;
             foreach(var line in File.ReadLines(anchor)){
                 ct.ThrowIfCancellationRequested();
@@ -295,6 +337,15 @@ internal sealed partial class DirectoryIndex : IDisposable
             var s=Read<Snapshot>(Path.Combine(folder,"snapshot.json"));
             var path=Path.Combine(folder,"changes.jsonl");
             if(s.Id!=id||s.Plan.Identity!=p.Identity||Hash(path)!=s.RootHash)throw new IOException("增量日志校验失败："+id);
+            pendingIssues.Clear();
+            if(s.IssuesHash.Length>0){
+                var issuePath=Path.Combine(folder,"issues.jsonl");
+                if(!File.Exists(issuePath)||Hash(issuePath)!=s.IssuesHash)throw new IOException("异常明细日志校验失败："+id);
+                foreach(var line in File.ReadLines(issuePath)){
+                    ct.ThrowIfCancellationRequested();
+                    if(!string.IsNullOrWhiteSpace(line))pendingIssues.Add(Parse<BackupIssue>(line));
+                }
+            }
             Exec("BEGIN IMMEDIATE");
             seq++;
             foreach(var line in File.ReadLines(path)){

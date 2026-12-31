@@ -24,8 +24,10 @@ internal sealed partial class DirectoryIndex
         var s=proposed with { First=previous?.First??1,BaseId=previous?.BaseId??"",BaseHash=previous?.BaseHash??"",BaseBytes=previous?.BaseBytes??0 };
         var cap=s.Plan.QuotaBytes;
         if(cap==0)return s;
+        var issueFile=Path.Combine(pending,"issues.jsonl");
+        long issueBytes=File.Exists(issueFile)?new FileInfo(issueFile).Length:0;
         // Leave room for a split in the snapshot table and its unique index.
-        long needed=checked(Bytes()+8192+new FileInfo(Path.Combine(pending,"changes.jsonl")).Length+
+        long needed=checked(Bytes()+8192+new FileInfo(Path.Combine(pending,"changes.jsonl")).Length+issueBytes+
             JsonSerializer.SerializeToUtf8Bytes(s).Length+new FileInfo(Path.Combine(target,"repository.json")).Length);
         if(needed+s.BaseBytes<=cap)return s;
         long cut=s.First,baseSize=-1;
@@ -78,6 +80,7 @@ internal sealed partial class DirectoryIndex
         Run("INSERT INTO garbage SELECT 'body',entry FROM versions WHERE ended<=? AND folder=0",s.First);
         Run("INSERT INTO garbage SELECT 'header',id FROM snapshots WHERE seq<?",s.First);
         Run("DELETE FROM versions WHERE ended<=?",s.First);
+        Run("DELETE FROM issues WHERE seq<?",s.First);
         Run("DELETE FROM snapshots WHERE seq<?",s.First);
     }
 
@@ -109,6 +112,7 @@ internal sealed partial class DirectoryIndex
                         if(Text(stmt)=="base")File.Delete(Path.Combine(dir,"baseline.jsonl"));
                         else{
                             File.Delete(Path.Combine(dir,"changes.jsonl"));
+                            File.Delete(Path.Combine(dir,"issues.jsonl"));
                             File.Delete(Path.Combine(dir,"snapshot.json"));
                         }
                         EmptyParents(dir);

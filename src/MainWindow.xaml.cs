@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Documents;
 using static TimeBackup.Storage;
 
 namespace TimeBackup;
@@ -38,7 +39,7 @@ partial class MainWindow : Window
         Pause.Content=app.Paused?"继续":"暂停";
         Copy.IsEnabled=!app.Busy&&!app.Paused&&Files.SelectedItems.Count>0;
         Verify.IsEnabled=!app.Busy&&!app.Paused&&roots.Length>0;
-        Up.IsEnabled=path.Count>0;
+        Up.IsEnabled=snapshot!=null&&roots.Length>0&&path.Count>0;
     }
     public async void LoadHistory(bool paging=false)
     {
@@ -52,7 +53,7 @@ partial class MainWindow : Window
         Sources.ItemsSource=p?.Sources;
         roots=[];snapshot=null;
         Location.Text=p?.Target??"尚未设置";Space.Text="";
-        Heading.Text="还没有备份";Details.Text="";
+        Heading.Text="还没有备份";Details.Text="";ViewIssues.Visibility=Visibility.Collapsed;
         ShowEmpty(p==null?"在右上角设置中选择备份文件夹":"点击“立即备份”创建第一个时间点");
         Refresh();
         try{
@@ -79,7 +80,20 @@ partial class MainWindow : Window
     void OlderClick(object sender,RoutedEventArgs e){historyPage++;LoadHistory(true);}
     void ShowEmpty(string text)
     {
-        Next.IsEnabled=Prev.IsEnabled=false;entries=[];Files.ItemsSource=null;Empty.Text=text;Count.Text="";Crumb.Text="";Refresh();
+        Next.IsEnabled=Prev.IsEnabled=false;entries=[];Files.ItemsSource=null;Empty.Text=text;Count.Text="";Refresh();
+        Crumb.Inlines.Clear();
+        Crumb.ToolTip=null;
+        if(snapshot==null||roots.Length==0)return;
+        Crumb.ToolTip="备份  ›  "+string.Join("  ›  ",path);
+        for(int i=0;i<=path.Count;i++){
+            string name=i==0?"备份":path[i-1];
+            if(i==path.Count){Crumb.Inlines.Add(new Run(name));break;}
+            int depth=i;
+            var link=new Hyperlink(new Run(name));
+            link.Click+=(_,_)=>ReturnTo(depth);
+            Crumb.Inlines.Add(link);
+            Crumb.Inlines.Add(new Run("  ›  "));
+        }
     }
     async void TimeChanged(object sender,SelectionChangedEventArgs e)
     {
@@ -87,7 +101,11 @@ partial class MainWindow : Window
         int seq=++request;
         StopQuery();snapshot=s;roots=[];
         Heading.Text=s.Start.ToLocalTime().ToString("yyyy 年 M 月 d 日   HH:mm:ss.fff");
-        Details.Text=$"新增写入 {s.Written/1048576d:N2} MB    ·    复制 {s.Copied} 项    ·    复用 {s.Linked} 项";
+        var vss=s.UsedVss?"  ·  VSS":"";
+        Details.Text=s.Partial
+            ?$"部分文件未更新  ·  新增 {s.Copied:N0}  ·  复用 {s.Linked:N0}  ·  沿用历史 {s.Carried:N0}  ·  未能备份 {s.Skipped:N0}  ·  写入 {s.Written/1048576d:N2} MB{vss}"
+            :$"完整备份成功  ·  新增 {s.Copied:N0}  ·  复用 {s.Linked:N0}  ·  写入 {s.Written/1048576d:N2} MB{vss}";
+        ViewIssues.Visibility=s.Partial?Visibility.Visible:Visibility.Collapsed;
         ShowEmpty("正在打开…");
         try{
             var data=await Task.Run(()=>Engine.Entries(Root(app.Plan!,s.Id),Engine.Top(s)).ToArray());
@@ -126,7 +144,7 @@ partial class MainWindow : Window
         var filter=Filter.Text;
         int offset=page*PageSize;
         ShowEmpty("读取中…");
-        Crumb.Text="备份  ›  "+string.Join("  ›  ",parts);
+
         try{
             if(debounce)await Task.Delay(250,ct);
             var data=await Task.Run(()=>{
@@ -166,20 +184,52 @@ partial class MainWindow : Window
     }
     void FileKey(object sender,KeyEventArgs e)
     {
-        if(e.Key==Key.Back)UpClick(sender,e);
+        if(e.Key==Key.Back){e.Handled=true;ReturnTo(path.Count-1);}
         if(e.Key==Key.Enter&&Files.SelectedItem is Entry {Folder:true} entry)Enter(entry);
     }
-    void UpClick(object sender,RoutedEventArgs e)
+    void WindowMouseDown(object sender,MouseButtonEventArgs e)
     {
-        if(path.Count==0)return;
-        path.RemoveAt(path.Count-1);
-        if(path.Count==0)Sources.SelectedIndex=-1;
+        if(e.ChangedButton!=MouseButton.XButton1)return;
+        e.Handled=true;
+        ReturnTo(path.Count-1);
+    }
+    void WindowKeyDown(object sender,KeyEventArgs e)
+    {
+        if(e.Key==Key.F1){e.Handled=true;if(!e.IsRepeat)ShowHelp();return;}
+        if(e.Key!=Key.BrowserBack&&!(e.Key==Key.System&&e.SystemKey==Key.Left&&Keyboard.Modifiers==ModifierKeys.Alt))return;
+        e.Handled=true;
+        if(!e.IsRepeat)ReturnTo(path.Count-1);
+    }
+    void UpClick(object sender,RoutedEventArgs e)=>ReturnTo(path.Count-1);
+    void ReturnTo(int depth)
+    {
+        if(!Up.IsEnabled||depth<0||depth>=path.Count)return;
+        path.RemoveRange(depth,path.Count-depth);
+        if(depth==0)Sources.SelectedIndex=-1;
         Browse();
+    }
+    void HelpClick(object sender,RoutedEventArgs e)=>ShowHelp();
+    void LogsClick(object sender,RoutedEventArgs e)=>ShowLogs(snapshot is {Partial:true}?snapshot.Id:null);
+    void ViewIssuesClick(object sender,RoutedEventArgs e)=>ShowLogs(snapshot?.Id);
+    public void ShowLogs(string? snapshotId=null)
+    {
+        var logWin=OwnedWindows.OfType<LogWindow>().FirstOrDefault();
+        if(logWin==null){new LogWindow(app,snapshotId){Owner=this}.Show();return;}
+        logWin.FocusSnapshot(snapshotId);
+        if(logWin.WindowState==WindowState.Minimized)logWin.WindowState=WindowState.Normal;
+        logWin.Activate();
+    }
+    void ShowHelp()
+    {
+        var help=OwnedWindows.OfType<HelpWindow>().FirstOrDefault();
+        if(help==null){new HelpWindow{Owner=this}.Show();return;}
+        if(help.WindowState==WindowState.Minimized)help.WindowState=WindowState.Normal;
+        help.Activate();
     }
     void SettingsClick(object sender,RoutedEventArgs e)=>Edit();
     public void Edit()
     {
-        if(app.Busy||OwnedWindows.Count>0)return;
+        if(app.Busy||OwnedWindows.Cast<Window>().Any(w=>w is not HelpWindow and not LogWindow))return;
         var dialog=new SettingsDialog(app){Owner=this};
         if(dialog.ShowDialog()==true){path.Clear();historyPage=0;LoadHistory();}
     }

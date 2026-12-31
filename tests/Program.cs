@@ -32,11 +32,22 @@ File.Delete(fileB);
 Job().Backup(searchPlan);
 var latest=Job().Backup(searchPlan);
 var hits=SearchHistory(searchPlan,"a.txt",true,0,100,default);
-Check(hits.Length==4&&hits[0].Snapshot.Id==latest.Id&&hits.Count(h=>h.FullPath==fileA)==3&&hits.Single(h=>h.FullPath==fileB).Snapshot.Id==searchEarly.Id,"跨来源、子目录和全部时间点，含已删除及未变化文件");
+Check(hits.Length==3&&hits[0].Snapshot.Id==latest.Id&&hits.Count(h=>h.FullPath==fileA)==2&&hits.Single(h=>h.FullPath==fileB).Snapshot.Id==searchEarly.Id,"跨来源、子目录和全部时间点，含已删除及未变化文件");
 var oldHit=hits.Single(h=>h.Snapshot.Id==searchEarly.Id&&h.FullPath==fileA);
 var searchOut=Dir("搜索导出");
 Check(Job().Export(searchPlan,oldHit.Snapshot,oldHit.Parts,[oldHit.Item],searchOut)==(1,0)&&File.ReadAllText(Path.Combine(searchOut,"a.txt"))=="早上","按搜索结果复制指定历史版本");
 Check(SearchHistory(searchPlan,".txt",false,2,2,default).Select(x=>x.FullPath).SequenceEqual(hits.Skip(2).Select(x=>x.FullPath))&&SearchHistory(searchPlan,".txt",true,0,2,default).Length==0&&SearchHistory(searchPlan,"%",false,0,2,default).Length==0,"全局搜索分页、完整匹配和特殊字符");
+File.SetLastWriteTimeUtc(fileA,DateTime.UtcNow.AddDays(-1));
+var touched=Job().Backup(searchPlan);
+var merged=SearchHistory(searchPlan,"a.txt",true,0,1,default);
+Check(merged.Single().Snapshot.Id==touched.Id&&SearchHistory(searchPlan,"a.txt",true,1,10,default).Length==2,"同内容仅时间戳变化，合并后分页并保留最近时间");
+File.WriteAllText(fileA,"早上");
+File.WriteAllText(fileB,"早上");
+Job().Backup(searchPlan);
+Check(SearchHistory(searchPlan,"a.txt",true,0,10,default).Length==5,"改回原内容、删除后重建和不同路径的相同内容分别显示");
+File.WriteAllText(fileA+":note","附加内容");
+Job().Backup(searchPlan);
+Check(SearchHistory(searchPlan,"a.txt",true,0,10,default).Length==6,"仅附加流改变也保留不同版本");
 string At(Snapshot s,string path){
     var e=Top(s);
     foreach(var part in path.Split('\\')){
@@ -57,13 +68,20 @@ File.WriteAllText(copy,"modified");
 Check(File.ReadAllText(edit)=="new"&&File.ReadAllText(At(first,@"A 中文\edit.txt"))=="old","独立副本");
 Check(Job().Export(p,first,[],all,output)==(0,3),"冲突跳过");
 Check(Job().Export(p,first,[],all,output,true)==(3,0),"冲突保留两份");
-using(var locked=File.Open(edit,FileMode.Open,FileAccess.ReadWrite,FileShare.None))
-    Reject(()=>Job().Backup(p),"锁定文件阻止发布");
-Check(History(p).Count()==3,"失败后快照数量不变");
-Check(!Directory.EnumerateFileSystemEntries(Path.Combine(target,".staging")).Any(),"失败清理暂存区");
+using(var locked=File.Open(edit,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
+    var lockedEngine=new Engine(CancellationToken.None,_=>{}){RetryDelaysMs=[10,20]};
+    var partial=lockedEngine.Backup(p);
+    Check(partial.Partial&&partial.Carried==1&&partial.Skipped==0&&partial.Linked==2&&partial.Copied==0,"锁定已有文件时隔离异常并沿用历史版本");
+    Check(File.ReadAllText(At(partial,@"A 中文\edit.txt"))=="new","沿用历史版本仍可读取上次有效内容");
+    var partialIssues=Issues(p,partial.Id);
+    Check(partialIssues.Length==1&&partialIssues[0].KeptHistory&&partialIssues[0].Action=="沿用历史版本"&&partialIssues[0].Path==edit,"异常明细写入 SQLite 并记录路径与处理结果");
+    Job().Export(p,partial,[],Entries(Root(p,partial.Id),Top(partial)).ToArray(),null);
+}
+Check(History(p).Count()==4,"部分成功正常发布新时间点");
+Check(!Directory.EnumerateFileSystemEntries(Path.Combine(target,".staging")).Any(),"部分成功后清理暂存区");
 var cts=new CancellationTokenSource();
 try{new Engine(cts.Token,_=>cts.Cancel()).Backup(p);throw new Exception("未取消");}catch(OperationCanceledException){}
-Check(History(p).Count()==3&&!Directory.EnumerateFileSystemEntries(Path.Combine(target,".staging")).Any(),"取消不发布且清理暂存区");
+Check(History(p).Count()==4&&!Directory.EnumerateFileSystemEntries(Path.Combine(target,".staging")).Any(),"取消不发布且清理暂存区");
 File.WriteAllText(edit+":test","stream");
 File.WriteAllText(edit+":Zone.Identifier","[ZoneTransfer]\r\nZoneId=3\r\n");
 File.WriteAllText(edit+":空","");
@@ -206,13 +224,19 @@ var renamed=Job().Backup(tablePlan);
 Check(At(renamed,@"Excel\子目录")==""&&File.Exists(At(renamed,@"Excel\新目录\旧文件.txt"))&&File.Exists(At(originalTree,@"Excel\子目录\旧文件.txt")),"目录改名旧版本隔离");
 var another=Dir("FailAfterWrite");
 File.WriteAllText(Path.Combine(another,"a.txt"),"first");
-var lockedPath=Path.Combine(another,"b.txt");
-File.WriteAllText(lockedPath,"locked");
+var fatalTargetFile=Path.Combine(another,"b.txt");
+File.WriteAllText(fatalTargetFile,"second");
 var failing=Configure(Dir("rollback"),[another],0,20,false);
 var ok=Job().Backup(failing);
 File.WriteAllText(Path.Combine(another,"a.txt"),"changed");
-using(var locked=File.Open(lockedPath,FileMode.Open,FileAccess.ReadWrite,FileShare.None))
-    Reject(()=>Job().Backup(failing),"写入中途异常使 SQL 事务回滚");
+var priorB=At(ok,@"FailAfterWrite\b.txt");
+File.SetAttributes(priorB,FileAttributes.Normal);
+File.WriteAllText(priorB,"tampered!");
+using(var lockedB=File.Open(fatalTargetFile,FileMode.Open,FileAccess.ReadWrite,FileShare.None))
+    Reject(()=>new Engine(default,_=>{}){RetryDelaysMs=[10]}.Backup(failing),"历史对象损坏且源文件被锁定时绝不降级跳过，整轮回滚");
+File.WriteAllText(priorB,"second");
+File.SetLastWriteTimeUtc(priorB,File.GetLastWriteTimeUtc(fatalTargetFile));
+File.SetAttributes(priorB,FileAttributes.ReadOnly);
 Check(History(failing).Single().Id==ok.Id&&File.ReadAllText(At(ok,@"FailAfterWrite\a.txt"))=="first"&&Job().Backup(failing).Copied==1,"回滚后重试只更新变化项");
 
 var sqlFolder=Path.Combine(tablePlan.Target,"database");
@@ -280,7 +304,187 @@ var lastOnly=Job().Backup(reduced);
 Check(History(reduced).Single().Id==lastOnly.Id&&File.ReadAllBytes(At(lastOnly,@"quotaSrc\changing"))[0]==5,"容量仅容纳最新版本时清理全部旧时间点");
 Directory.Move(capDb,capDb+"_last");
 Check(History(reduced).Single().Id==lastOnly.Id&&File.Exists(At(lastOnly,@"quotaSrc\shared")),"仅余最新版本时仍可重建索引");
+Check(SearchHistory(reduced,"shared",true,0,10,default).Single().Snapshot.Id==lastOnly.Id,"清理和重建后搜索只返回仍保留的共享文件版本");
 var rollbackPlan=reduced with {QuotaBytes=0};
 Change(6);
 Job().Backup(rollbackPlan);
 Check(History(rollbackPlan).Count()==2,"上限为 0 时不再清理历史");
+
+// === Single-file fault isolation, retry, continuous write, concurrent dir changes, rebuild & VSS ===
+var isoDir=Dir("IsoSrc");
+var isoRepo=Dir("IsoRepo");
+var isoPlan=Configure(isoRepo,[isoDir],15,20,false) with {Speed=2};
+var isoKeep=Path.Combine(isoDir,"keep.txt");
+var isoOld=Path.Combine(isoDir,"old_locked.txt");
+var isoTransient=Path.Combine(isoDir,"transient.txt");
+File.WriteAllText(isoKeep,"k1");
+File.WriteAllText(isoOld,"v1");
+File.WriteAllText(isoTransient,"t1");
+var iso1=Job().Backup(isoPlan);
+Check(!iso1.Partial&&iso1.Copied==3,"隔离测试首轮完整备份");
+
+// Lock both an existing file and a brand-new file simultaneously.
+var isoNewLocked=Path.Combine(isoDir,"new_locked.txt");
+File.WriteAllText(isoNewLocked,"brand-new");
+File.WriteAllText(isoKeep,"k2");
+using(var lockOld=File.Open(isoOld,FileMode.Open,FileAccess.ReadWrite,FileShare.None))
+using(var lockNew=File.Open(isoNewLocked,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
+    var eng=new Engine(default,_=>{}){RetryDelaysMs=[15,25]};
+    var iso2=eng.Backup(isoPlan);
+    Check(iso2.Partial&&iso2.Copied==1&&iso2.Linked==1&&iso2.Carried==1&&iso2.Skipped==1&&iso2.Scanned==4,"同时锁住新旧文件：正常项更新，旧项沿用，新项跳过");
+    Check(File.ReadAllText(At(iso2,@"IsoSrc\old_locked.txt"))=="v1"&&At(iso2,@"IsoSrc\new_locked.txt")=="","锁定已有文件不被误判为删除，未备份新文件不出现在快照中");
+    var issues2=Issues(isoPlan,iso2.Id);
+    Check(issues2.Length==2&&issues2.Any(x=>x.Path==isoOld&&x.KeptHistory&&x.Action=="沿用历史版本")&&issues2.Any(x=>x.Path==isoNewLocked&&!x.KeptHistory&&x.Action=="未能备份"),"SQLite 记录新旧锁定文件的异常明细与处理结果");
+}
+
+// Transient lock released during retry window succeeds with zero issues.
+File.WriteAllText(isoTransient,"t2");
+using(var tempLock=File.Open(isoTransient,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
+    var releaser=Task.Run(()=>{Thread.Sleep(80);tempLock.Dispose();});
+    var retryEng=new Engine(default,_=>{}){RetryDelaysMs=[50,100,200]};
+    var iso3=retryEng.Backup(isoPlan);
+    releaser.Wait();
+    Check(!iso3.Partial&&iso3.Carried==0&&iso3.Skipped==0&&File.ReadAllText(At(iso3,@"IsoSrc\transient.txt"))=="t2","短暂占用解锁后自动重试成功且无异常记录");
+}
+
+// Continuously written file (unstable during backup) is isolated and keeps prior version.
+var writerFile=Path.Combine(isoDir,"downloading.bin");
+File.WriteAllBytes(writerFile,new byte[4<<20]);
+var iso4=Job().Backup(isoPlan);
+var stopWriting=new CancellationTokenSource();
+var writerStarted=new ManualResetEventSlim(false);
+var writerTask=Task.Run(()=>{
+    using var fs=new FileStream(writerFile,FileMode.Open,FileAccess.ReadWrite,FileShare.ReadWrite|FileShare.Delete);
+    byte b=1;
+    writerStarted.Set();
+    while(!stopWriting.IsCancellationRequested){
+        fs.Position=0;
+        fs.WriteByte(b++);
+        fs.SetLength((4<<20)+(b%32)*4096);
+        fs.Flush();
+        Thread.Sleep(5);
+    }
+});
+try{
+    writerStarted.Wait();
+    Thread.Sleep(30);
+    File.WriteAllText(isoKeep,"k3");
+    var slowEng=new Engine(default,_=>{}){RetryDelaysMs=[20,30]};
+    var iso5=slowEng.Backup(isoPlan with {Speed=1});
+    Check(iso5.Partial&&iso5.Carried>=1&&File.ReadAllText(At(iso5,@"IsoSrc\keep.txt"))=="k3"&&File.Exists(At(iso5,@"IsoSrc\downloading.bin")),"持续写入文件不中断整轮，其他文件照常备份且沿用旧版");
+    Check(Issues(isoPlan,iso5.Id).Any(x=>x.Path==writerFile&&x.KeptHistory),"持续写入异常明细已记录");
+}finally{
+    stopWriting.Cancel();
+    writerTask.Wait();
+}
+
+// Concurrent directory additions and deletions during scan do not abort the backup.
+var churnDir=Dir(@"IsoSrc\变动目录");
+var churnDel=Path.Combine(churnDir,"gone.txt");
+var churnStay=Path.Combine(churnDir,"stay.txt");
+File.WriteAllText(churnDel,"bye");
+File.WriteAllText(churnStay,"here");
+var churnSub=Dir(@"IsoSrc\待删子目录");
+File.WriteAllText(Path.Combine(churnSub,"sub.txt"),"sub");
+Job().Backup(isoPlan);
+bool mutated=false;
+var churnSnap=new Engine(default,msg=>{
+    if(!mutated){
+        mutated=true;
+        try{File.Delete(churnDel);}catch{}
+        try{File.WriteAllText(Path.Combine(churnDir,"added_mid.txt"),"mid");}catch{}
+        try{Directory.Delete(churnSub,true);}catch{}
+    }
+}).Backup(isoPlan);
+Check(File.ReadAllText(At(churnSnap,@"IsoSrc\变动目录\stay.txt"))=="here","备份期间目录增删不再导致整轮失败");
+var afterChurn=Job().Backup(isoPlan);
+Check(At(afterChurn,@"IsoSrc\变动目录\gone.txt")==""&&File.ReadAllText(At(afterChurn,@"IsoSrc\变动目录\added_mid.txt"))=="mid"&&At(afterChurn,@"IsoSrc\待删子目录\sub.txt")=="","目录增删后已删文件正常记为删除，新增文件正常保存");
+
+// Single-file ACL deny is isolated; inaccessible subdirectory aborts the entire round (never misjudges as deleted).
+var aclSub=Dir(@"IsoSrc\权限目录");
+var aclFile=Path.Combine(aclSub,"secret.txt");
+var aclProtected=Path.Combine(aclSub,"inside.txt");
+File.WriteAllText(aclFile,"sec-v1");
+File.WriteAllText(aclProtected,"inner-v1");
+var aclBase=Job().Backup(isoPlan);
+var me=System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+var denyFileRule=new System.Security.AccessControl.FileSystemAccessRule(me,System.Security.AccessControl.FileSystemRights.ReadData,System.Security.AccessControl.AccessControlType.Deny);
+var fi=new FileInfo(aclFile);
+var fileSec=fi.GetAccessControl();
+fileSec.AddAccessRule(denyFileRule);
+fi.SetAccessControl(fileSec);
+try{
+    var aclSnap=new Engine(default,_=>{}){RetryDelaysMs=[10]}.Backup(isoPlan);
+    Check(aclSnap.Partial&&aclSnap.Carried==1&&File.ReadAllText(At(aclSnap,@"IsoSrc\权限目录\secret.txt"))=="sec-v1","单文件权限不足时隔离并沿用历史版本");
+    Check(Issues(isoPlan,aclSnap.Id).Any(x=>x.Path==aclFile&&x.Kind=="权限不足"&&x.KeptHistory),"单文件权限不足记录为权限异常");
+}finally{
+    fileSec.RemoveAccessRule(denyFileRule);
+    fi.SetAccessControl(fileSec);
+}
+var denyDirRule=new System.Security.AccessControl.FileSystemAccessRule(me,System.Security.AccessControl.FileSystemRights.ListDirectory|System.Security.AccessControl.FileSystemRights.ReadData,System.Security.AccessControl.AccessControlType.Deny);
+var di=new DirectoryInfo(aclSub);
+var dirSec=di.GetAccessControl();
+dirSec.AddAccessRule(denyDirRule);
+di.SetAccessControl(dirSec);
+int countBeforeAclDir=History(isoPlan).Count();
+try{
+    bool aborted=false;
+    try{new Engine(default,_=>{}){RetryDelaysMs=[10]}.Backup(isoPlan);}
+    catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){aborted=true;}
+    Check(aborted&&History(isoPlan).Count()==countBeforeAclDir,"子目录不可读时整轮停止，绝不把目录内文件误判为删除");
+}finally{
+    dirSec.RemoveAccessRule(denyDirRule);
+    di.SetAccessControl(dirSec);
+}
+
+// Quota pruning + carried-forward historical file + SQLite rebuild preserves both file and issues!
+var isoCapDir=Dir("IsoQuotaSrc");
+var isoCapPlan=Configure(Dir("IsoQuotaRepo"),[isoCapDir],0,20,false) with {Speed=2,QuotaBytes=3L<<20};
+var isoLockedShared=Path.Combine(isoCapDir,"locked_shared.bin");
+var isoChurnFile=Path.Combine(isoCapDir,"churn.bin");
+File.WriteAllBytes(isoLockedShared,Enumerable.Repeat((byte)7,512*1024).ToArray());
+void WriteChurn(byte v){File.WriteAllBytes(isoChurnFile,Enumerable.Repeat(v,1<<20).ToArray());}
+WriteChurn(1);
+var iq1=Job().Backup(isoCapPlan);
+var iq2=Job().Backup(isoCapPlan);
+WriteChurn(2);
+var iq3=Job().Backup(isoCapPlan);
+WriteChurn(3);
+Snapshot iq4;
+using(var holdLocked=File.Open(isoLockedShared,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
+    var eng=new Engine(default,_=>{}){RetryDelaysMs=[10]};
+    iq4=eng.Backup(isoCapPlan);
+    Check(eng.RemovedSnapshots>0&&iq4.Partial&&iq4.Carried==1,"配额清理期间锁定文件仍沿用历史且不被误删");
+    Check(File.ReadAllBytes(At(iq4,@"IsoQuotaSrc\locked_shared.bin"))[0]==7,"清理最早快照后，被沿用的锁定文件对象仍完整可读");
+}
+var iqDb=Path.Combine(isoCapPlan.Target,"database");
+Directory.Move(iqDb,iqDb+"_saved");
+var iqRebuilt=History(isoCapPlan).ToArray();
+Check(iqRebuilt.First().Id==iq4.Id&&iqRebuilt.First().Partial&&iqRebuilt.First().Carried==1,"清理后重建 SQLite 仍保留部分成功状态与计数");
+var iqIssuesAfterRebuild=Issues(isoCapPlan,iq4.Id);
+Check(iqIssuesAfterRebuild.Length==1&&iqIssuesAfterRebuild[0].Path==isoLockedShared&&iqIssuesAfterRebuild[0].KeptHistory,"清理后重建 SQLite 仍完整保留异常文件明细");
+Check(File.ReadAllBytes(At(iq4,@"IsoQuotaSrc\locked_shared.bin"))[0]==7,"清理并重建索引后仍可取回沿用历史版本");
+var iqIssueFile=Path.Combine(Root(isoCapPlan,iq4.Id),"issues.jsonl");
+File.AppendAllText(iqIssueFile,"corrupt");
+Reject(()=>Job().Export(isoCapPlan,iq4,[],Entries(Root(isoCapPlan,iq4.Id),Top(iq4)).ToArray(),null),"异常明细日志被篡改时完整性检查报错");
+
+// Local run log works independently even when backup target is offline/missing.
+var tempRunLog=Path.Combine(sandbox,"local-runs.jsonl");
+RecordRun(new RunRecord(DateTime.UtcNow.AddMinutes(-2),DateTime.UtcNow.AddMinutes(-1),@"Z:\OfflineRepo","Success","snap1",10,1,9,0,0,1024,false,"完成"),tempRunLog);
+RecordRun(new RunRecord(DateTime.UtcNow,DateTime.UtcNow,@"Z:\OfflineRepo","Failed","",0,0,0,0,0,0,false,"备份盘已断开"),tempRunLog);
+var loadedRuns=LoadRuns(@"Z:\OfflineRepo",tempRunLog);
+Check(loadedRuns.Length==2&&loadedRuns[0].Status=="Failed"&&loadedRuns[0].Message=="备份盘已断开","本机失败日志在备份盘断开时仍可正常读取");
+
+// VSS path mapping & non-administrator rejection path.
+var mockShadow=new ShadowSet(new Dictionary<string,string>{[@"D:\"]=@"\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy9"});
+Check(mockShadow.Map(@"D:\文档\子目录\a.txt")==@"\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy9\文档\子目录\a.txt"&&
+      mockShadow.Map(@"C:\Other\b.txt")==@"C:\Other\b.txt","VSS 卷影设备路径映射正确");
+if(!ShadowSet.IsElevated){
+    int beforeVss=History(isoPlan).Count();
+    try{
+        Job().Backup(isoPlan with {UseVss=true});
+        throw new Exception("非管理员启用 VSS 未报错");
+    }catch(IOException ex) when(ex.Message.Contains("管理员")){
+        Check(History(isoPlan).Count()==beforeVss,"VSS 非管理员路径明确拒绝且不产生快照");
+    }
+}
