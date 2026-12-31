@@ -540,12 +540,18 @@ Check(IsExcluded("~$季度报表.docx",false,DefaultExcludes)&&
       IsExcluded("Main.class",false,DefaultExcludes)&&
       IsExcluded("node_modules",true,DefaultExcludes)&&
       IsExcluded("obj",true,DefaultExcludes)&&
+      IsExcluded("target",true,DefaultExcludes)&&
+      IsExcluded("out",true,DefaultExcludes)&&
       IsExcluded("CacheClip",true,DefaultExcludes)&&
       IsExcluded("Catalog Previews.lrdata",true,DefaultExcludes)&&
+      !IsExcluded("target",false,DefaultExcludes)&&
+      !IsExcluded("out",false,DefaultExcludes)&&
+      IsExcluded("target",true,["/target"])&&
+      !IsExcluded("target",false,["/target"])&&
       !IsExcluded("character.obj",false,DefaultExcludes)&&
       !IsExcluded("季度报表.docx",false,DefaultExcludes)&&
       !IsExcluded("Program.cs",false,DefaultExcludes)&&
-      !IsExcluded("Cargo.lock",false,DefaultExcludes),"默认排除规则正确跳过临时/锁/编译/渲染缓存且不误杀正常文档与 3D .obj 模型");
+      !IsExcluded("Cargo.lock",false,DefaultExcludes),"默认排除规则正确跳过临时/锁/编译/渲染缓存（含 target/、out/ 与前导斜杠兼容）且不误杀正常文档与 3D .obj 模型");
 for(int r=0;r<10;r++){
     var repeated=SearchHistory(searchPlan,"a.txt",true,0,10,default);
     if(repeated.Length!=6)throw new Exception("连续搜索结果不一致");

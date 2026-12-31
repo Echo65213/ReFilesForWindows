@@ -187,7 +187,7 @@ public static class Storage
         // Dev dependencies, VCS & build/IDE caches
         "node_modules/",".pnpm-store/",".git/",".svn/",".hg/",
         "__pycache__/",".venv/",".pytest_cache/",".mypy_cache/",".ruff_cache/",".tox/",
-        ".vs/",".idea/",".gradle/",".next/",".nuxt/",".vite/",".angular/",".turbo/",".parcel-cache/",".cache/","obj/",
+        ".vs/",".idea/",".gradle/",".next/",".nuxt/",".vite/",".angular/",".turbo/",".parcel-cache/",".cache/","obj/","target/","out/",
         "*.pyc","*.pyo","*.class","*.o","*.pch","*.ipch","*.ilk","*.tlog","*.idb","*.suo",
         // Video, photo & 3D render caches
         "Adobe Premiere Pro Video Previews/","Adobe Premiere Pro Audio Previews/",
@@ -205,10 +205,10 @@ public static class Storage
         foreach(var raw in excludes){
             if(string.IsNullOrWhiteSpace(raw))continue;
             var pat=raw.Trim();
-            bool dirOnly=pat.EndsWith('/')||pat.EndsWith('\\');
+            bool dirOnly=pat.EndsWith('/')||pat.EndsWith('\\')||pat.StartsWith('/')||pat.StartsWith('\\');
             if(dirOnly){
                 if(!isDirectory)continue;
-                pat=pat.TrimEnd('/','\\');
+                pat=pat.Trim('/','\\');
                 if(pat.Length==0)continue;
             }
             if(System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(pat,name,ignoreCase:true))return true;

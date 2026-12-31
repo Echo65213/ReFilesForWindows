@@ -42,10 +42,9 @@ partial class MainWindow : Window
             ?T($"{Source.Path}\n（已从当前计划移出，仅保留此前已备份的历史时间点）",$"{Source.Path}\n(Removed from current plan; earlier historical snapshots are kept)")
             :Source.Path;
     }
-    static readonly SolidColorBrush ModeBusyBrush=Freeze(new SolidColorBrush(Color.FromRgb(0,103,192)));
+    static readonly SolidColorBrush ModeBusyBrush=Freeze(new SolidColorBrush(Color.FromRgb(43,134,219)));
     static readonly SolidColorBrush ModeIdleBrush=Freeze(new SolidColorBrush(Color.FromRgb(25,135,84)));
-    static readonly SolidColorBrush ModePausedBrush=Freeze(new SolidColorBrush(Color.FromRgb(217,119,6)));
-    static readonly SolidColorBrush ModeTextBrush=Freeze(new SolidColorBrush(Color.FromRgb(60,78,99)));
+    static readonly SolidColorBrush ModePausedBrush=Freeze(new SolidColorBrush(Color.FromRgb(245,158,11)));
     static SolidColorBrush Freeze(SolidColorBrush b){b.Freeze();return b;}
     readonly Program app;
     readonly System.Windows.Threading.DispatcherTimer toastTimer=new(){Interval=TimeSpan.FromSeconds(5)};
@@ -70,11 +69,12 @@ partial class MainWindow : Window
     {
         app=owner;
         InitializeComponent();
+        ThemeManager.Attach(this);
         ApplyLanguage();
         toastTimer.Tick+=(_,_)=>{toastTimer.Stop();ToastBanner.Visibility=Visibility.Collapsed;};
         progressDelayTimer.Tick+=(_,_)=>{progressDelayTimer.Stop();if(app.Busy)ProgressBanner.Visibility=Visibility.Visible;};
-        Loaded+=(_,_)=>{app.Changed+=Refresh;L10n.LanguageChanged+=OnLanguageChanged;LoadHistory();};
-        Closed+=(_,_)=>{toastTimer.Stop();progressDelayTimer.Stop();request++;StopQuery();app.Changed-=Refresh;L10n.LanguageChanged-=OnLanguageChanged;};
+        Loaded+=(_,_)=>{app.Changed+=Refresh;L10n.LanguageChanged+=OnLanguageChanged;ThemeManager.ThemeChanged+=Refresh;LoadHistory();};
+        Closed+=(_,_)=>{toastTimer.Stop();progressDelayTimer.Stop();request++;StopQuery();app.Changed-=Refresh;L10n.LanguageChanged-=OnLanguageChanged;ThemeManager.ThemeChanged-=Refresh;};
     }
     static bool SameSource(Source a,Source b)=>
         (!string.IsNullOrEmpty(a.Identity)&&!string.IsNullOrEmpty(b.Identity)&&a.Identity==b.Identity)||
@@ -215,6 +215,7 @@ partial class MainWindow : Window
             if(i==path.Count){Crumb.Inlines.Add(new Run(name));break;}
             int depth=i;
             var link=new Hyperlink(new Run(name));
+            link.SetResourceReference(TextElement.ForegroundProperty,"AccentBrush");
             link.Click+=(_,_)=>ReturnTo(depth);
             Crumb.Inlines.Add(link);
             Crumb.Inlines.Add(new Run("  ›  "));
@@ -239,7 +240,7 @@ partial class MainWindow : Window
             Mode.Foreground=ModeBusyBrush;
         }else{
             ModeDot.Fill=ModeIdleBrush;
-            Mode.Foreground=ModeTextBrush;
+            Mode.SetResourceReference(TextBlock.ForegroundProperty,"FgSecondary");
         }
         Setup.IsEnabled=!app.Busy;
         SearchAll.IsEnabled=GlobalName.IsEnabled=hasHistory;

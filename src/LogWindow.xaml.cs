@@ -23,6 +23,7 @@ partial class LogWindow : Window
         app=owner;
         focusSnapshotId=snapshotId;
         InitializeComponent();
+        ThemeManager.Attach(this);
         ApplyLanguage();
         Loaded+=(_,_)=>{app.Changed+=UpdateVerifyState;L10n.LanguageChanged+=OnLanguageChanged;LoadRunsAsync();};
         Closed+=(_,_)=>{runsSeq++;issuesSeq++;app.Changed-=UpdateVerifyState;L10n.LanguageChanged-=OnLanguageChanged;};

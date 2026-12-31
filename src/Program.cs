@@ -104,6 +104,7 @@ sealed class Program : Application
     void Start(bool background)
     {
         L10n.Load(Home);
+        ThemeManager.Initialize(Home);
         _=Task.Run(Engine.CleanPreviews);
         SetIdleStatus("unconfigured");
         L10n.LanguageChanged+=OnLanguageChanged;
@@ -134,7 +135,7 @@ sealed class Program : Application
         tray=new Forms.NotifyIcon{Icon=trayIcon,Text="ReFilesForWindows",ContextMenuStrip=menu,Visible=true};
         tray.DoubleClick+=(_,_)=>ShowWindow();
         SystemEvents.PowerModeChanged+=OnPowerModeChanged;
-        Exit+=(_,_)=>{SystemEvents.PowerModeChanged-=OnPowerModeChanged;L10n.LanguageChanged-=OnLanguageChanged;alarm.Stop();tray.Visible=false;tray.Dispose();trayIcon.Dispose();menu.Dispose();};
+        Exit+=(_,_)=>{ThemeManager.Shutdown();SystemEvents.PowerModeChanged-=OnPowerModeChanged;L10n.LanguageChanged-=OnLanguageChanged;alarm.Stop();tray.Visible=false;tray.Dispose();trayIcon.Dispose();menu.Dispose();};
         alarm.Tick+=(_,_)=>{alarm.Stop();if(!Busy&&!Paused)Backup(scheduled:true);};
         try{
             Paused=File.Exists(PauseFile);

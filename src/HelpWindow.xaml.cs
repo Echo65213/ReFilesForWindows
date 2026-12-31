@@ -10,6 +10,7 @@ partial class HelpWindow : Window
     public HelpWindow()
     {
         InitializeComponent();
+        ThemeManager.Attach(this);
         ApplyLanguage();
         Loaded+=(_,_)=>L10n.LanguageChanged+=ApplyLanguage;
         Closed+=(_,_)=>L10n.LanguageChanged-=ApplyLanguage;

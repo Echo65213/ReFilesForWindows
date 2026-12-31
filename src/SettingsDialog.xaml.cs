@@ -12,13 +12,6 @@ namespace TimeBackup;
 
 partial class SettingsDialog : Window
 {
-    static readonly SolidColorBrush OkBg=Freeze(new SolidColorBrush(Color.FromRgb(236,253,245)));
-    static readonly SolidColorBrush OkBorder=Freeze(new SolidColorBrush(Color.FromRgb(167,243,208)));
-    static readonly SolidColorBrush OkFg=Freeze(new SolidColorBrush(Color.FromRgb(6,95,70)));
-    static readonly SolidColorBrush WarnBg=Freeze(new SolidColorBrush(Color.FromRgb(255,251,235)));
-    static readonly SolidColorBrush WarnBorder=Freeze(new SolidColorBrush(Color.FromRgb(253,230,138)));
-    static readonly SolidColorBrush WarnFg=Freeze(new SolidColorBrush(Color.FromRgb(146,64,14)));
-    static SolidColorBrush Freeze(SolidColorBrush b){b.Freeze();return b;}
     readonly Program app;
     static readonly int[] intervals=[0,15,30,60,1440];
     static readonly string[] langCodes=[L10n.Auto,L10n.Chinese,L10n.English];
@@ -30,6 +23,7 @@ partial class SettingsDialog : Window
     {
         app=owner;
         InitializeComponent();
+        ThemeManager.Attach(this);
         var p=owner.Plan;
         Hour.ItemsSource=Enumerable.Range(0,24).Select(i=>$"{i:00}:00");
         Hour.SelectedIndex=p?.Hour??20;
@@ -51,6 +45,9 @@ partial class SettingsDialog : Window
         ApplyLanguage(p?.Speed??0,Array.IndexOf(intervals,p?.Minutes??60));
         UpdateSourceState();
         UpdateVssBanner();
+        SyncThemeButtons();
+        Loaded+=(_,_)=>ThemeManager.ThemeChanged+=SyncThemeButtons;
+        Closed+=(_,_)=>ThemeManager.ThemeChanged-=SyncThemeButtons;
     }
 
     void ApplyLanguage(int? speedIndex=null,int? freqIndex=null)
@@ -85,6 +82,11 @@ partial class SettingsDialog : Window
             UpdateExcludesSummary();
             LanguageLabel.Text=T("界面语言","Language");
             LanguageHint.Text=T("切换立即生效","Applies immediately");
+            ThemeLabel.Text=T("外观主题","Theme");
+            ThemeAutoBtn.ToolTip=T("跟随系统主题","Follow Windows theme");
+            ThemeLightBtn.ToolTip=T("浅色模式","Light mode");
+            ThemeDarkBtn.ToolTip=T("深色模式","Dark mode");
+            SyncThemeButtons();
             Login.Content=T("开机自动启动","Start automatically at Windows sign-in");
             UseVss.Content=T("启用 Windows 卷影快照（VSS）","Enable Windows Volume Shadow Copy (VSS)");
             VssDescription.Text=T(
@@ -124,6 +126,25 @@ partial class SettingsDialog : Window
         ApplyLanguage();
     }
 
+    void SyncThemeButtons()
+    {
+        ThemeAutoBtn.IsChecked=ThemeManager.Preference==ThemeManager.Auto;
+        ThemeLightBtn.IsChecked=ThemeManager.Preference==ThemeManager.Light;
+        ThemeDarkBtn.IsChecked=ThemeManager.Preference==ThemeManager.Dark;
+        ThemeModeText.Text=ThemeManager.Preference switch{
+            ThemeManager.Light=>T("浅色模式","Light"),
+            ThemeManager.Dark=>T("深色模式","Dark"),
+            _=>ThemeManager.IsDark?T("跟随系统（深色）","System (Dark)"):T("跟随系统（浅色）","System (Light)")
+        };
+    }
+
+    void ThemeOptionClick(object sender,RoutedEventArgs e)
+    {
+        string mode=sender==ThemeLightBtn?ThemeManager.Light:sender==ThemeDarkBtn?ThemeManager.Dark:ThemeManager.Auto;
+        ThemeManager.SetTheme(mode,persist:true);
+        SyncThemeButtons();
+    }
+
     void UpdateSourceState()
     {
         SourceCount.Text=T($"已添加 {Paths.Items.Count} 个",$"{Paths.Items.Count} added");
@@ -135,15 +156,15 @@ partial class SettingsDialog : Window
         if(UseVss.IsChecked!=true){VssAdminBanner.Visibility=Visibility.Collapsed;return;}
         VssAdminBanner.Visibility=Visibility.Visible;
         if(ShadowSet.IsElevated){
-            VssAdminBanner.Background=OkBg;
-            VssAdminBanner.BorderBrush=OkBorder;
-            VssAdminText.Foreground=OkFg;
+            VssAdminBanner.SetResourceReference(Border.BackgroundProperty,"ToastBg");
+            VssAdminBanner.SetResourceReference(Border.BorderBrushProperty,"ToastBorder");
+            VssAdminText.SetResourceReference(TextBlock.ForegroundProperty,"ToastFg");
             VssAdminText.Text=T("✓ 当前已以管理员身份运行，保存后即可使用 VSS 卷影快照。","✓ Running as Administrator. Save settings to enable VSS shadow copies.");
             RestartAdminButton.Visibility=Visibility.Collapsed;
         }else{
-            VssAdminBanner.Background=WarnBg;
-            VssAdminBanner.BorderBrush=WarnBorder;
-            VssAdminText.Foreground=WarnFg;
+            VssAdminBanner.SetResourceReference(Border.BackgroundProperty,"WarnBg");
+            VssAdminBanner.SetResourceReference(Border.BorderBrushProperty,"WarnBorder");
+            VssAdminText.SetResourceReference(TextBlock.ForegroundProperty,"WarnFg");
             VssAdminText.Text=T("当前未以管理员身份运行，启用 VSS 备份将会报错。","Not running as Administrator. VSS backups will fail until restarted elevated.");
             RestartAdminButton.Visibility=Visibility.Visible;
         }

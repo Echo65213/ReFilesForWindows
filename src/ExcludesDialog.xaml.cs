@@ -12,7 +12,7 @@ partial class ExcludesDialog : Window
 {
     sealed record RuleRow(string Pattern)
     {
-        public bool IsDir=>Pattern.EndsWith('/')||Pattern.EndsWith('\\');
+        public bool IsDir=>Pattern.EndsWith('/')||Pattern.EndsWith('\\')||Pattern.StartsWith('/')||Pattern.StartsWith('\\');
         public string TypeBadge=>IsDir?T("仅目录","Folder"):T("文件/通配符","Wildcard");
     }
 
@@ -27,6 +27,7 @@ partial class ExcludesDialog : Window
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         InitializeComponent();
+        ThemeManager.Attach(this);
         ApplyLanguage();
         RefreshList();
     }

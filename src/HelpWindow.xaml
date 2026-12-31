@@ -1,30 +1,32 @@
 <Window x:Class="TimeBackup.HelpWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="使用帮助" Icon="ReFilesForWindows.ico"
  Width="700" Height="540" MinWidth="460" MinHeight="340" WindowStartupLocation="CenterOwner"
- ShowInTaskbar="False" Background="#F3F6FA" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" Foreground="#1B2635" PreviewKeyDown="HelpKey">
+ ShowInTaskbar="False" Background="{DynamicResource BgWindow}" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" Foreground="{DynamicResource FgPrimary}" PreviewKeyDown="HelpKey">
  <Window.Resources>
   <Style x:Key="Heading" TargetType="TextBlock">
    <Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Foreground" Value="{DynamicResource FgPrimary}"/>
    <Setter Property="Margin" Value="0,16,0,4"/><Setter Property="TextWrapping" Value="Wrap"/>
   </Style>
   <Style x:Key="Body" TargetType="TextBlock">
    <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="LineHeight" Value="24"/>
-   <Setter Property="Foreground" Value="#405269"/>
+   <Setter Property="Foreground" Value="{DynamicResource FgSecondary}"/>
   </Style>
   <Style TargetType="TabItem">
+   <Setter Property="Foreground" Value="{DynamicResource FgPrimary}"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
     <Border Name="Frame" Padding="12,8" Margin="0,0,4,8" CornerRadius="5" Background="Transparent">
      <ContentPresenter ContentSource="Header" HorizontalAlignment="Center"/>
     </Border>
     <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="#E7EDF5"/></Trigger>
-     <Trigger Property="IsSelected" Value="True"><Setter TargetName="Frame" Property="Background" Value="#DCECFD"/><Setter Property="Foreground" Value="#005598"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="{DynamicResource BgHover}"/></Trigger>
+     <Trigger Property="IsSelected" Value="True"><Setter TargetName="Frame" Property="Background" Value="{DynamicResource BgSelected}"/><Setter Property="Foreground" Value="{DynamicResource FgSelected}"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
  </Window.Resources>
  <DockPanel Margin="16">
-  <TextBlock x:Name="FooterHint" DockPanel.Dock="Bottom" Margin="4,10,4,0" FontSize="12" Foreground="#526378"/>
-  <TabControl x:Name="Topics" Background="White" BorderBrush="#D5DCE5" Padding="0"/>
+  <TextBlock x:Name="FooterHint" DockPanel.Dock="Bottom" Margin="4,10,4,0" FontSize="12" Foreground="{DynamicResource FgMuted}"/>
+  <TabControl x:Name="Topics" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderControl}" Padding="0"/>
  </DockPanel>
 </Window>

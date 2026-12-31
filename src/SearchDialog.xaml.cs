@@ -40,6 +40,7 @@ partial class SearchDialog : Window
         this.onOpen=onOpen;
         this.onCopy=onCopy;
         InitializeComponent();
+        ThemeManager.Attach(this);
         BuildSourceFilter(null);
         ApplyLanguage();
         Keyword.Text=text;
