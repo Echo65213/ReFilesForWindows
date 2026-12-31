@@ -21,31 +21,39 @@ public record Snapshot(string Id,DateTime Start,DateTime End,Plan Plan,long Copi
     [System.Text.Json.Serialization.JsonIgnore]
     public long Scanned=>Copied+Linked+Carried+Skipped;
     [System.Text.Json.Serialization.JsonIgnore]
-    public string StatusText=>Partial?$"部分文件未更新（沿用历史 {Carried}，未能备份 {Skipped}）":"完整备份成功";
+    public string StatusText=>Partial
+        ?L10n.T($"部分文件未更新（沿用历史 {Carried}，未能备份 {Skipped}）",$"Partial backup ({Carried} kept previous, {Skipped} skipped)")
+        :L10n.T("完整备份成功","Full backup succeeded");
 }
-public record BackupIssue(string Path,string SourceAlias,string Kind,string Action,string Reason,bool KeptHistory);
+public record BackupIssue(string Path,string SourceAlias,string Kind,string Action,string Reason,bool KeptHistory)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string KindDisplay=>L10n.IssueKind(Kind);
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string ActionDisplay=>L10n.IssueAction(Action,KeptHistory);
+}
 public record RunRecord(DateTime Start,DateTime End,string Target,string Status,string SnapshotId,long Scanned,long Copied,long Linked,long Carried,long Skipped,long Written,bool UsedVss,string Message)
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public string TimeText=>Start.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss");
     [System.Text.Json.Serialization.JsonIgnore]
-    public string StatusLabel=>Status switch {"Partial"=>"部分未更新","Failed"=>"备份失败",_=>"完整成功"};
+    public string StatusLabel=>Status switch {
+        "Partial"=>L10n.T("部分未更新","Partial"),
+        "Failed"=>L10n.T("备份失败","Failed"),
+        _=>L10n.T("完整成功","Succeeded")
+    };
     [System.Text.Json.Serialization.JsonIgnore]
-    public string DurationText
-    {
-        get{
-            var d=End-Start;
-            if(d.TotalSeconds<1)return "<1 秒";
-            if(d.TotalMinutes<1)return $"{(int)Math.Round(d.TotalSeconds)} 秒";
-            return $"{(int)d.TotalMinutes} 分 {d.Seconds} 秒";
-        }
-    }
+    public string DurationText=>L10n.FormatDuration(End-Start);
     [System.Text.Json.Serialization.JsonIgnore]
-    public string WrittenText=>Written<1048576?$"{Written/1024d:N1} KB":Written<1073741824?$"{Written/1048576d:N2} MB":$"{Written/1073741824d:N2} GB";
+    public string WrittenText=>L10n.FormatWritten(Written);
     [System.Text.Json.Serialization.JsonIgnore]
     public string CountsText=>Status=="Failed"?"—":$"{Scanned:N0} / {Copied:N0} / {Linked:N0}";
     [System.Text.Json.Serialization.JsonIgnore]
-    public string IssueSummaryText=>Status=="Failed"?"失败":Carried==0&&Skipped==0?"无":$"沿用 {Carried} / 跳过 {Skipped}";
+    public string IssueSummaryText=>Status=="Failed"
+        ?L10n.T("失败","Failed")
+        :Carried==0&&Skipped==0
+            ?L10n.T("无","None")
+            :L10n.T($"沿用 {Carried} / 跳过 {Skipped}",$"{Carried} kept / {Skipped} skipped");
 }
 public record StreamPart(string Name,long Length,string Hash);
 public record Entry(string Name,bool Folder,long Length,DateTime Modified,string Identity,string Hash,string Index="",[property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StreamPart[]? Streams=null,string ObjectKey="")
@@ -88,8 +96,8 @@ public static class Storage
     }
     public static (string Id,long Change,uint Links) Stat(SafeFileHandle h)
     {
-        if(!GetFileInformationByHandle(h,out var i)||!GetFileInformationByHandleEx(h,0,out var b,(uint)Marshal.SizeOf<Basic>()))throw Error("读取文件信息");
-        if((i.Attr & 0x400)!=0)throw new IOException("不支持链接或联接目录");
+        if(!GetFileInformationByHandle(h,out var i)||!GetFileInformationByHandleEx(h,0,out var b,(uint)Marshal.SizeOf<Basic>()))throw Error(L10n.T("读取文件信息","Read file information"));
+        if((i.Attr & 0x400)!=0)throw new IOException(L10n.T("不支持链接或联接目录","Symbolic links and junctions are not supported"));
         return ($"{i.Serial:X8}-{i.IdH:X8}{i.IdL:X8}",b.Change,i.Links);
     }
     public static string DirId(string p){using var h=Open(p);return Stat(h).Id;}
@@ -101,7 +109,7 @@ public static class Storage
     {
         if(string.IsNullOrWhiteSpace(n)||n.IndexOfAny(Path.GetInvalidFileNameChars())>=0||n.EndsWith('.')||n.EndsWith(' ')||
             System.Text.RegularExpressions.Regex.IsMatch(n,@"^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³]) *(?:\.|$)",System.Text.RegularExpressions.RegexOptions.IgnoreCase))
-            throw new IOException("不安全的文件名："+n);
+            throw new IOException(L10n.T("不安全的文件名：","Unsafe file name: ")+n);
         return n;
     }
     [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
@@ -121,10 +129,10 @@ public static class Storage
             do{
                 if(stream.Name=="::$DATA")continue;
                 if(!stream.Name.StartsWith(':')||!stream.Name.EndsWith(":$DATA",StringComparison.Ordinal))
-                    throw new IOException("不支持的 NTFS 数据流："+path);
+                    throw new IOException(L10n.T("不支持的 NTFS 数据流：","Unsupported NTFS data stream: ")+path);
                 var name=stream.Name[1..^6];
                 if(name.Length==0||name.IndexOfAny(Path.GetInvalidFileNameChars())>=0||name.EndsWith('.')||name.EndsWith(' '))
-                    throw new IOException("不支持的附加数据流名称："+path);
+                    throw new IOException(L10n.T("不支持的附加数据流名称：","Unsupported alternate data stream name: ")+path);
                 (parts??=[]).Add(new(name,stream.Size,""));
             }while(FindNextStreamW(handle,out stream));
             if(Marshal.GetLastWin32Error()!=38)throw Error(path);
@@ -133,22 +141,38 @@ public static class Storage
     }
     public static string CheckDir(string path)
     {
-        if(!System.Text.RegularExpressions.Regex.IsMatch(path,@"^[A-Za-z]:\\")||path.Contains('/'))throw new IOException("请选择本地磁盘下的文件夹");
-        if(path.Length<=3)throw new IOException("请选择磁盘下的子目录");
+        if(!System.Text.RegularExpressions.Regex.IsMatch(path,@"^[A-Za-z]:\\")||path.Contains('/'))throw new IOException(L10n.T("请选择本地磁盘下的文件夹","Please select a folder on a local drive"));
+        if(path.Length<=3)throw new IOException(L10n.T("请选择磁盘下的子目录","Please select a subfolder rather than a drive root"));
         string current=path[..3];
         var drive=new DriveInfo(current);
-        if(drive.DriveType is not (DriveType.Fixed or DriveType.Removable))throw new IOException("不支持网络盘");
+        if(drive.DriveType is not (DriveType.Fixed or DriveType.Removable))throw new IOException(L10n.T("不支持网络盘","Network drives are not supported"));
         foreach(var n in path.TrimEnd('\\')[3..].Split('\\')){
             current=Path.Combine(current,Name(n));
             if((File.GetAttributes(current)&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=FileAttributes.Directory)
-                throw new IOException("目录不可用或为链接："+current);
+                throw new IOException(L10n.T("目录不可用或为链接：","Folder is unavailable or is a symbolic link: ")+current);
         }
         using var h=Open(current);
         var b=new System.Text.StringBuilder(Math.Min(32768,current.Length+16));
         if(GetFinalPathNameByHandleW(h,b,(uint)b.Capacity,0)==0||!string.Equals(b.ToString(),@"\\?\"+current,StringComparison.OrdinalIgnoreCase))
-            throw new IOException("请使用真实完整路径："+current);
+            throw new IOException(L10n.T("请使用真实完整路径：","Please use the real canonical path: ")+current);
         return current;
     }
+    public static readonly string[] DefaultExcludes=[
+        // Downloads & general temporary files
+        "*.tmp","*.temp","*.crdownload","*.part","*.partial","*.download","*.!ut","*.bc!","*.td","*.td.cfg","*.aria2","*.cache",
+        // Office / WPS / LibreOffice / CAD / Creative lock & swap files
+        "~$*","*.~lock.*","*.dwl","*.dwl2","*.ac$","*.idlk","*.lrcat.lock","*.lrcat-wal","*.lrcat-shm","*.swp","*.swo",
+        // OS metadata & recycle folders
+        "Thumbs.db","ehthumbs.db","desktop.ini",".DS_Store","._*","$RECYCLE.BIN/","System Volume Information/","__MACOSX/",
+        // Dev dependencies, VCS & build/IDE caches
+        "node_modules/",".pnpm-store/",".git/",".svn/",".hg/",
+        "__pycache__/",".venv/",".pytest_cache/",".mypy_cache/",".ruff_cache/",".tox/",
+        ".vs/",".idea/",".gradle/",".next/",".nuxt/",".vite/",".angular/",".turbo/",".parcel-cache/",".cache/","obj/",
+        "*.pyc","*.pyo","*.class","*.o","*.pch","*.ipch","*.ilk","*.tlog","*.idb","*.suo",
+        // Video, photo & 3D render caches
+        "Adobe Premiere Pro Video Previews/","Adobe Premiere Pro Audio Previews/",
+        "Media Cache/","Media Cache Files/","Peak Files/","CacheClip/","*Previews.lrdata/","DerivedDataCache/","ShaderCache/"
+    ];
     public static string[] ParseExcludes(string? raw)
     {
         if(string.IsNullOrWhiteSpace(raw))return [];
@@ -182,7 +206,7 @@ public static class Storage
             var dir=Path.GetDirectoryName(path);
             if(!string.IsNullOrEmpty(dir))Directory.CreateDirectory(dir);
             if(File.Exists(path)&&File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
-                throw new IOException("运行日志路径异常："+path);
+                throw new IOException(L10n.T("运行日志路径异常：","Invalid run log path: ")+path);
             var line=JsonSerializer.Serialize(record)+Environment.NewLine;
             File.AppendAllText(path,line);
             var lines=File.ReadAllLines(path);
@@ -221,23 +245,23 @@ public static class Storage
     public static Plan Configure(string target,IEnumerable<string> paths,int minutes,int hour,bool login)
     {
         var t=CheckDir(target);
-        if(new DriveInfo(t[..3]).DriveFormat!="NTFS")throw new IOException("请选择 NTFS 备份盘");
+        if(new DriveInfo(t[..3]).DriveFormat!="NTFS")throw new IOException(L10n.T("请选择 NTFS 备份盘","Please choose an NTFS backup drive"));
         var list=new List<Source>();
-        if(Overlap(t,Home))throw new IOException("不能使用程序配置目录");
+        if(Overlap(t,Home))throw new IOException(L10n.T("不能使用程序配置目录","Cannot use the application settings directory"));
         foreach(var raw in paths){
             var p=CheckDir(raw);
-            if(Overlap(t,p)||Overlap(p,Home)||list.Any(x=>Overlap(p,x.Path)))throw new IOException("文件夹重复或相互包含："+p);
-            if(new DriveInfo(p[..3]).DriveFormat!="NTFS")throw new IOException("首版仅支持 NTFS 来源");
+            if(Overlap(t,p)||Overlap(p,Home)||list.Any(x=>Overlap(p,x.Path)))throw new IOException(L10n.T("文件夹重复或相互包含：","Duplicate or overlapping folders: ")+p);
+            if(new DriveInfo(p[..3]).DriveFormat!="NTFS")throw new IOException(L10n.T("目前仅支持 NTFS 来源目录","Only NTFS source folders are currently supported"));
             string alias=Path.GetFileName(p);
             for(int i=2;list.Any(x=>x.Alias.Equals(alias,StringComparison.OrdinalIgnoreCase));i++)alias=Path.GetFileName(p)+" ("+i+")";
             list.Add(new(p,alias,DirId(p)));
         }
-        if(list.Count==0)throw new IOException("请至少添加一个来源");
+        if(list.Count==0)throw new IOException(L10n.T("请至少添加一个来源","Please add at least one source folder"));
         var plan=new Plan(t,DirId(t),list.ToArray(),minutes,hour,login);
         var marker=Path.Combine(t,"repository.json");
         if(File.Exists(marker))CheckRepo(plan);
         else {
-            if(Directory.EnumerateFileSystemEntries(t).Any())throw new IOException("请新建一个专用空文件夹");
+            if(Directory.EnumerateFileSystemEntries(t).Any())throw new IOException(L10n.T("请新建一个专用空文件夹","Please create a dedicated empty folder for backups"));
             using var file=new FileStream(marker,FileMode.CreateNew);
             JsonSerializer.Serialize(file,plan.Identity);
             file.Flush(true);
@@ -247,12 +271,12 @@ public static class Storage
     public static void CheckRepo(Plan p)
     {
         if(DirId(CheckDir(p.Target))!=p.Identity||Read<string>(Path.Combine(p.Target,"repository.json"))!=p.Identity)
-            throw new IOException("备份目录身份不匹配，请检查磁盘");
+            throw new IOException(L10n.T("备份目录身份不匹配，请检查磁盘","Backup repository identity mismatch; please check the drive"));
     }
     public static T Read<T>(string path)
     {
-        if(File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)||new FileInfo(path).Length>4*1024*1024)throw new IOException("无效元数据："+path);
-        return JsonSerializer.Deserialize<T>(File.ReadAllBytes(path))??throw new IOException("空元数据");
+        if(File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)||new FileInfo(path).Length>4*1024*1024)throw new IOException(L10n.T("无效元数据：","Invalid metadata: ")+path);
+        return JsonSerializer.Deserialize<T>(File.ReadAllBytes(path))??throw new IOException(L10n.T("空元数据","Empty metadata"));
     }
     public static void Save<T>(string path,T data)
     {
@@ -265,14 +289,14 @@ public static class Storage
     {
         string[] key=entry.ObjectKey.Split('.');
         if(key.Length!=2||!key[0].StartsWith("v3_",StringComparison.Ordinal)||!Guid.TryParseExact(key[1],"N",out _))
-            throw new IOException("无效的文件对象编号");
+            throw new IOException(L10n.T("无效的文件对象编号","Invalid file object key"));
         var parent=Path.Combine(target,"versions",Name(key[0]),"files",key[1][..2]);
         return Path.Combine(parent,key[1]);
     }
     internal static FileStream WriterLock(string target)
     {
         var path=Path.Combine(target,"writer.lock");
-        if(File.Exists(path)&&File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))throw new IOException("锁文件异常");
+        if(File.Exists(path)&&File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))throw new IOException(L10n.T("锁文件异常","Invalid lock file"));
         return new FileStream(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
     }
     public static long UsedBytes(Plan p)=>DirectoryIndex.Usage(p);
@@ -282,7 +306,7 @@ public static class Storage
         var path=DirectoryIndex.Database(p.Target);
         if(!File.Exists(path)||File.Exists(DirectoryIndex.Pending(p.Target))){
             if(!Directory.Exists(Path.Combine(p.Target,"versions")))yield break;
-            if(!File.Exists(path)&&(File.Exists(path+"-wal")||File.Exists(path+"-shm")))throw new IOException("数据库缺失且存在未合并的日志，请先保留原始数据库目录");
+            if(!File.Exists(path)&&(File.Exists(path+"-wal")||File.Exists(path+"-shm")))throw new IOException(L10n.T("数据库缺失且存在未合并的日志，请先保留原始数据库目录","Database file is missing while WAL/SHM logs remain; keep the original database folder intact"));
             using var guard=WriterLock(p.Target);
             using var rebuild=new DirectoryIndex(p.Target,true);
             rebuild.Recover(p,default);

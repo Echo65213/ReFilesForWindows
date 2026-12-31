@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using static TimeBackup.L10n;
 
 namespace TimeBackup;
 
@@ -18,9 +19,27 @@ partial class SearchDialog : Window
     {
         this.plan=plan;
         InitializeComponent();
+        ApplyLanguage();
         Keyword.Text=text;
         Closed+=(_,_)=>query?.Cancel();
         Loaded+=(_,_)=>{Keyword.Focus();Find(0);};
+    }
+    void ApplyLanguage()
+    {
+        Title=T("全局搜索","Search All");
+        HeadingText.Text=T("所有备份文件夹 · 全部时间点","All Backup Folders · All Snapshots");
+        SearchButton.Content=T("搜索","Search");
+        Exact.Content=T("完整文件名匹配","Exact filename");
+        Keyword.Tag=T("输入文件名关键词，按回车搜索…","Type filename keyword and press Enter…");
+        CloseButton.Content=T("关闭","Close");
+        CopyHit.Content=T("复制到…","Copy to…");
+        Prev.Content=T("上一页","Prev");
+        Next.Content=T("下一页","Next");
+        ColBackupTime.Header=T("最近备份时间","Latest Snapshot");
+        ColFileName.Header=T("文件名","File Name");
+        ColOriginalPath.Header=T("原始路径","Original Path");
+        ColModified.Header=T("修改时间","Modified");
+        ColSize.Header=T("大小","Size");
     }
     void ResetSearch(object sender,RoutedEventArgs e)
     {
@@ -28,7 +47,7 @@ partial class SearchDialog : Window
         query?.Cancel();
         Results.ItemsSource=null;
         Next.IsEnabled=Prev.IsEnabled=false;
-        Status.Text="输入文件名，按回车搜索";
+        Status.Text=T("输入文件名，按回车搜索","Enter a filename and press Enter to search");
     }
     void FindClick(object sender,RoutedEventArgs e)=>Find(0);
     void NextClick(object sender,RoutedEventArgs e)=>Find(page+1);
@@ -44,7 +63,7 @@ partial class SearchDialog : Window
         query=pending;
         var ct=pending.Token;
         var exact=Exact.IsChecked==true;
-        Status.Text="正在搜索…";
+        Status.Text=T("正在搜索…","Searching…");
         try{
             var hits=await Task.Run(()=>Engine.SearchHistory(plan,term,exact,index*Size,Size+1,ct),ct);
             if(ct.IsCancellationRequested)return;
@@ -53,8 +72,10 @@ partial class SearchDialog : Window
             Next.IsEnabled=hits.Length>Size;
             Results.ItemsSource=hits.Length>Size?hits[..Size]:hits;
             if(hits.Length>0)Results.ScrollIntoView(hits[0]);
-            Status.Text=hits.Length==0?"没有匹配的文件":$"第 {page+1} 页 · 本页 {Results.Items.Count} 项，已合并连续相同版本";
-        }catch(Exception ex){if(!ct.IsCancellationRequested)Status.Text="搜索失败："+ex.Message;}
+            Status.Text=hits.Length==0
+                ?T("没有匹配的文件","No matching files")
+                :T($"第 {page+1} 页 · 本页 {Results.Items.Count} 项，已合并连续相同版本",$"Page {page+1} · {Results.Items.Count} items (consecutive identical versions merged)");
+        }catch(Exception ex){if(!ct.IsCancellationRequested)Status.Text=T("搜索失败：","Search failed: ")+ex.Message;}
         finally{if(query==pending)query=null;}
     }
 }

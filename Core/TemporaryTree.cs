@@ -34,7 +34,7 @@ internal sealed class TemporaryTree(string parent) : IDisposable
     internal static void Remove(string path)
     {
         var attributes=File.GetAttributes(path);
-        if(attributes.HasFlag(FileAttributes.ReparsePoint))throw new IOException("临时路径发生变化，已停止清理："+path);
+        if(attributes.HasFlag(FileAttributes.ReparsePoint))throw new IOException(L10n.T("临时路径发生变化，已停止清理：","Temporary path changed unexpectedly; cleanup aborted: ")+path);
         if(attributes.HasFlag(FileAttributes.Directory)){
             using(var h=Storage.Open(path,true)){
                 Storage.Stat(h);
@@ -45,7 +45,7 @@ internal sealed class TemporaryTree(string parent) : IDisposable
             using var f=CreateFileW(path,0x10000|128,7,IntPtr.Zero,3,0x00200000,IntPtr.Zero);
             uint flags=1|2|16;
             if(f.IsInvalid||!SetFileInformationByHandle(f,21,ref flags,4))
-                throw new IOException($"临时文件清理失败 ({Marshal.GetLastWin32Error()})：{path}");
+                throw new IOException(L10n.T($"临时文件清理失败 ({Marshal.GetLastWin32Error()})：{path}",$"Failed to remove temporary file ({Marshal.GetLastWin32Error()}): {path}"));
         }
     }
 }

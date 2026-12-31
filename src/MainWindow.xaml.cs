@@ -4,11 +4,13 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Documents;
 using System.Windows.Media;
 using static TimeBackup.Storage;
+using static TimeBackup.L10n;
 
 namespace TimeBackup;
 
@@ -18,7 +20,10 @@ partial class MainWindow : Window
     {
         public string Alias=>Source.Alias;
         public string Path=>Source.Path;
-        public string Tip=>Stopped?$"{Source.Path}\n（已从当前计划移出，仅显示此历史时间点保留的备份）":Source.Path;
+        public string StoppedBadge=>T("已停备","Stopped");
+        public string Tip=>Stopped
+            ?T($"{Source.Path}\n（已从当前计划移出，仅显示此历史时间点保留的备份）",$"{Source.Path}\n(Removed from current plan; showing historical backup from this snapshot)")
+            :Source.Path;
     }
     static readonly SolidColorBrush ModeBusyBrush=Freeze(new SolidColorBrush(Color.FromRgb(0,103,192)));
     static readonly SolidColorBrush ModeIdleBrush=Freeze(new SolidColorBrush(Color.FromRgb(25,115,72)));
@@ -29,6 +34,7 @@ partial class MainWindow : Window
     Entry[] roots=[],entries=[];
     SourceItem[] currentSources=[],visibleSources=[];
     readonly List<string> path=[];
+    double? lastFreeGiB,lastUsedGiB,lastQuotaGiB;
     int request,historyPage,page,sortField;
     bool sortDesc;
     const int PageSize=500,HistorySize=60;
@@ -39,9 +45,126 @@ partial class MainWindow : Window
     {
         app=owner;
         InitializeComponent();
+        ApplyLanguage();
         toastTimer.Tick+=(_,_)=>{toastTimer.Stop();ToastBanner.Visibility=Visibility.Collapsed;};
-        Loaded+=(_,_)=>{app.Changed+=Refresh;LoadHistory();};
-        Closed+=(_,_)=>{toastTimer.Stop();request++;StopQuery();app.Changed-=Refresh;};
+        Loaded+=(_,_)=>{app.Changed+=Refresh;L10n.LanguageChanged+=OnLanguageChanged;LoadHistory();};
+        Closed+=(_,_)=>{toastTimer.Stop();request++;StopQuery();app.Changed-=Refresh;L10n.LanguageChanged-=OnLanguageChanged;};
+    }
+    void OnLanguageChanged()
+    {
+        ApplyLanguage();
+        RenderSpace();
+        RenderSnapshotHeader();
+        RenderBreadcrumb();
+        if(snapshot==null){
+            Location.Text=app.Plan?.Target??T("尚未设置","Not configured");
+            if(app.Plan==null)Empty.Text=T("在右上角设置中选择备份文件夹","Open Settings in the top right to choose folders to back up");
+            else if(OnlyChanged.IsChecked==true)Empty.Text=T("没有包含文件变化的时间点，可取消勾选「仅看有变化」","No snapshots with file changes. Uncheck 'Changes only' to view all.");
+            else Empty.Text=T("点击“立即备份”创建第一个时间点","Click \"Back Up Now\" to create your first snapshot");
+        }else if(entries.Length==0&&roots.Length>0){
+            Empty.Text=T("当前没有匹配项目","No matching items");
+        }
+        loading=true;
+        var prevSource=Sources.SelectedItem as SourceItem;
+        var prevSnap=Timeline.SelectedItem;
+        BindSources(snapshot!=null?snapshot.Plan.Sources:app.Plan?.Sources,markStopped:snapshot!=null);
+        if(prevSource!=null)Sources.SelectedItem=visibleSources.FirstOrDefault(x=>x.Alias==prevSource.Alias);
+        if(Timeline.ItemsSource is Snapshot[] snaps){
+            Timeline.ItemsSource=null;
+            Timeline.ItemsSource=snaps;
+            Timeline.SelectedItem=prevSnap;
+        }
+        loading=false;
+        if(entries.Length>0)Selection();
+        else Refresh();
+    }
+    void ApplyLanguage()
+    {
+        Setup.Content=T("⚙  设置","⚙  Settings");
+        SearchAll.Content=T("全局搜索","Search All");
+        GlobalName.Tag=T("搜索所有备份文件夹和时间点中的文件名…","Search filenames across all folders and snapshots…");
+        GlobalName.ToolTip=T("输入文件名，按回车搜索所有文件夹和时间点","Type a filename and press Enter to search all folders and snapshots");
+        HelpButtonText.Text=T("使用帮助","Help");
+        HelpButton.ToolTip=T("使用帮助 (F1)","Help (F1)");
+        AutomationProperties.SetName(HelpButton,T("使用帮助","Help"));
+        LogsButton.Content=T("异常日志","Logs");
+        LogsButton.ToolTip=T("查看备份任务日志、异常明细与完整性校验","View backup run logs, skipped-file details, and integrity verification");
+        CancelTask.Content=T("取消任务","Cancel");
+        FoldersTitle.Text=T("备份文件夹","Backup Folders");
+        LocationTitle.Text=T("备份位置","Backup Location");
+        TimelineTitle.Text=T("◷   时间轴","◷   Timeline");
+        OnlyChanged.Content=T("仅看有变化","Changes only");
+        OnlyChanged.ToolTip=T("隐藏无文件增删改的时间点","Hide snapshots with no file changes");
+        Newer.Content=T("较新","Newer");
+        Older.Content=T("较早","Older");
+        MenuVerifySnapshot.Header=T("检查此时间点完整性","Verify snapshot integrity");
+        MenuSnapshotLogs.Header=T("查看异常明细","View issue details");
+        ViewIssues.Content=T("⚠ 查看异常详情","⚠ View Issues");
+        Copy.Content=T("复制到…","Copy to…");
+        Up.Content=T("↑ 返回上一级","↑ Up");
+        Up.ToolTip=T("鼠标回退键或 Alt + ←","Mouse Back button or Alt + ←");
+        FilterLabel.Text=T("当前筛选  ","Filter  ");
+        Filter.Tag=T("筛选当前目录…","Filter current folder…");
+        Filter.ToolTip=T("搜索当前文件夹","Filter items in this folder");
+        Prev.Content=T("上一页","Prev");
+        Next.Content=T("下一页","Next");
+        All.ToolTip=T("全选本页","Select all on page");
+        MenuOpenFolder.Header=T("打开文件夹","Open folder");
+        MenuCopyName.Header=T("复制名称","Copy name");
+        UpdateSortHeaders();
+    }
+    void UpdateSortHeaders()
+    {
+        string arrow=sortDesc?" ↓":" ↑";
+        SortNameBtn.Content=T("名称","Name")+(sortField==0?arrow:"");
+        SortTimeBtn.Content=T("修改时间","Modified")+(sortField==1?arrow:"");
+        SortSizeBtn.Content=T("大小","Size")+(sortField==2?arrow:"");
+    }
+    void RenderSpace()
+    {
+        if(lastFreeGiB is not double free){Space.Text="";return;}
+        var usage=lastQuotaGiB is >0
+            ?T($"已用 {lastUsedGiB:0.###} GiB\n上限 {lastQuotaGiB:0.###} GiB",$"Used {lastUsedGiB:0.###} GiB\nQuota {lastQuotaGiB:0.###} GiB")
+            :T("未限制空间","Unlimited quota");
+        Space.Text=T($"磁盘可用 {free:N1} GiB\n{usage}",$"Disk free {free:N1} GiB\n{usage}");
+    }
+    void RenderSnapshotHeader()
+    {
+        if(snapshot is not Snapshot s){
+            Heading.Text=T("还没有备份","No backups yet");
+            Details.Text="";
+            ViewIssues.Visibility=Visibility.Collapsed;
+            return;
+        }
+        Heading.Text=IsEnglish
+            ?s.Start.ToLocalTime().ToString("yyyy-MM-dd   HH:mm:ss.fff")
+            :s.Start.ToLocalTime().ToString("yyyy 年 M 月 d 日   HH:mm:ss.fff");
+        var vss=s.UsedVss?"  ·  VSS":"";
+        Details.Text=s.Partial
+            ?T(
+                $"部分文件未更新  ·  新增 {s.Copied:N0}  ·  复用 {s.Linked:N0}  ·  沿用历史 {s.Carried:N0}  ·  未能备份 {s.Skipped:N0}  ·  写入 {s.Written/1048576d:N2} MB{vss}",
+                $"Partial backup  ·  New {s.Copied:N0}  ·  Reused {s.Linked:N0}  ·  Kept {s.Carried:N0}  ·  Skipped {s.Skipped:N0}  ·  Written {s.Written/1048576d:N2} MB{vss}")
+            :T(
+                $"完整备份成功  ·  新增 {s.Copied:N0}  ·  复用 {s.Linked:N0}  ·  写入 {s.Written/1048576d:N2} MB{vss}",
+                $"Full backup succeeded  ·  New {s.Copied:N0}  ·  Reused {s.Linked:N0}  ·  Written {s.Written/1048576d:N2} MB{vss}");
+        ViewIssues.Visibility=s.Partial?Visibility.Visible:Visibility.Collapsed;
+    }
+    void RenderBreadcrumb()
+    {
+        Crumb.Inlines.Clear();
+        Crumb.ToolTip=null;
+        if(snapshot==null||roots.Length==0)return;
+        string rootLabel=T("备份","Backup");
+        Crumb.ToolTip=path.Count==0?rootLabel:rootLabel+"  ›  "+string.Join("  ›  ",path);
+        for(int i=0;i<=path.Count;i++){
+            string name=i==0?rootLabel:path[i-1];
+            if(i==path.Count){Crumb.Inlines.Add(new Run(name));break;}
+            int depth=i;
+            var link=new Hyperlink(new Run(name));
+            link.Click+=(_,_)=>ReturnTo(depth);
+            Crumb.Inlines.Add(link);
+            Crumb.Inlines.Add(new Run("  ›  "));
+        }
     }
     public void ShowToast(string text)
     {
@@ -57,16 +180,20 @@ partial class MainWindow : Window
         Mode.Foreground=app.Busy?(app.Paused?Brushes.DarkOrange:ModeBusyBrush):ModeIdleBrush;
         Setup.IsEnabled=!app.Busy;
         SearchAll.IsEnabled=GlobalName.IsEnabled=Timeline.Items.Count>0;
-        Run.Content="立即备份";
+        Run.Content=T("立即备份","Back Up Now");
         Run.IsEnabled=!app.Busy&&!app.Paused&&app.Plan!=null;
-        Run.ToolTip=app.Busy?$"正在执行{app.ActiveTask??"任务"}，请等待完成后再操作":app.Paused?"任务已暂停，请先点击「继续」":null;
-        Pause.Content=app.Paused?"继续":"暂停";
+        Run.ToolTip=app.Busy
+            ?T($"正在执行{app.ActiveTask??"任务"}，请等待完成后再操作",$"Running {app.ActiveTask??"task"}; please wait until it finishes")
+            :app.Paused?T("任务已暂停，请先点击「继续」","Paused; click Resume first"):null;
+        Pause.Content=app.Paused?T("继续","Resume"):T("暂停","Pause");
         Copy.IsEnabled=!app.Busy&&!app.Paused&&Files.SelectedItems.Count>0;
         Up.IsEnabled=snapshot!=null&&roots.Length>0&&path.Count>0;
         if(app.Busy){
             ToastBanner.Visibility=Visibility.Collapsed;
             ProgressBanner.Visibility=Visibility.Visible;
-            ProgressTitle.Text=app.Paused?$"任务已暂停（{app.ActiveTask??"任务"}）":$"正在执行{app.ActiveTask??"任务"}…";
+            ProgressTitle.Text=app.Paused
+                ?T($"任务已暂停（{app.ActiveTask??"任务"}）",$"Task paused ({app.ActiveTask??"task"})")
+                :T($"正在执行{app.ActiveTask??"任务"}…",$"Running {app.ActiveTask??"task"}…");
             ProgressDetail.Text=app.Message;
             if(app.Paused){
                 TaskProgress.IsIndeterminate=false;
@@ -100,29 +227,34 @@ partial class MainWindow : Window
         Timeline.ItemsSource=null;
         BindSources(p?.Sources,markStopped:false);
         roots=[];snapshot=null;
-        Location.Text=p?.Target??"尚未设置";Space.Text="";
-        Heading.Text="还没有备份";Details.Text="";ViewIssues.Visibility=Visibility.Collapsed;
-        ShowEmpty(p==null?"在右上角设置中选择备份文件夹":"点击“立即备份”创建第一个时间点");
+        lastFreeGiB=lastUsedGiB=lastQuotaGiB=null;
+        Location.Text=p?.Target??T("尚未设置","Not configured");Space.Text="";
+        RenderSnapshotHeader();
+        ShowEmpty(p==null
+            ?T("在右上角设置中选择备份文件夹","Open Settings in the top right to choose folders to back up")
+            :T("点击“立即备份”创建第一个时间点","Click \"Back Up Now\" to create your first snapshot"));
         Refresh();
         try{
             if(p==null)return;
             var offset=historyPage*HistorySize;
-            var (snapshots,space)=await Task.Run(()=>{
+            var (snapshots,free,used,quota)=await Task.Run(()=>{
                 IEnumerable<Snapshot> source=onlyChanged?History(p,0).Where(s=>s.HasChanges).Skip(offset):History(p,offset);
                 var history=source.Take(HistorySize+1).ToArray();
-                var free=new DriveInfo(p.Target[..3]).AvailableFreeSpace/1073741824d;
-                var usage=p.QuotaBytes>0?$"已用 {UsedBytes(p)/1073741824d:0.###} GiB\n上限 {p.QuotaBytes/1073741824d:0.###} GiB":"未限制空间";
-                return (history,$"磁盘可用 {free:N1} GiB\n{usage}");
+                var freeVal=new DriveInfo(p.Target[..3]).AvailableFreeSpace/1073741824d;
+                var usedVal=p.QuotaBytes>0?UsedBytes(p)/1073741824d:0d;
+                var quotaVal=p.QuotaBytes/1073741824d;
+                return (history,freeVal,usedVal,quotaVal);
             });
             if(seq!=request)return;
             if(historyPage>0&&snapshots.Length==0){historyPage=0;_ = Dispatcher.InvokeAsync(()=>LoadHistory(true));return;}
-            Space.Text=space;
+            lastFreeGiB=free;lastUsedGiB=used;lastQuotaGiB=quota;
+            RenderSpace();
             Older.IsEnabled=snapshots.Length>HistorySize;
             Newer.IsEnabled=historyPage>0;
             Timeline.ItemsSource=snapshots.Take(HistorySize).ToArray();
             loading=false;
             if(snapshots.Length>0){Timeline.SelectedItem=snapshots.Take(HistorySize).FirstOrDefault(s=>s.Id==prev)??snapshots[0];Timeline.ScrollIntoView(Timeline.SelectedItem);}
-            else if(onlyChanged){ShowEmpty("没有包含文件变化的时间点，可取消勾选「仅看有变化」");}
+            else if(onlyChanged){ShowEmpty(T("没有包含文件变化的时间点，可取消勾选「仅看有变化」","No snapshots with file changes. Uncheck 'Changes only' to view all."));}
         }catch(Exception ex){ShowEmpty(ex.Message);}
         finally{loading=false;}
     }
@@ -132,32 +264,15 @@ partial class MainWindow : Window
     void ShowEmpty(string text)
     {
         Next.IsEnabled=Prev.IsEnabled=false;entries=[];Files.ItemsSource=null;Empty.Text=text;Count.Text="";Refresh();
-        Crumb.Inlines.Clear();
-        Crumb.ToolTip=null;
-        if(snapshot==null||roots.Length==0)return;
-        Crumb.ToolTip="备份  ›  "+string.Join("  ›  ",path);
-        for(int i=0;i<=path.Count;i++){
-            string name=i==0?"备份":path[i-1];
-            if(i==path.Count){Crumb.Inlines.Add(new Run(name));break;}
-            int depth=i;
-            var link=new Hyperlink(new Run(name));
-            link.Click+=(_,_)=>ReturnTo(depth);
-            Crumb.Inlines.Add(link);
-            Crumb.Inlines.Add(new Run("  ›  "));
-        }
+        RenderBreadcrumb();
     }
     async void TimeChanged(object sender,SelectionChangedEventArgs e)
     {
         if(loading||Timeline.SelectedItem is not Snapshot s)return;
         int seq=++request;
         StopQuery();snapshot=s;roots=[];
-        Heading.Text=s.Start.ToLocalTime().ToString("yyyy 年 M 月 d 日   HH:mm:ss.fff");
-        var vss=s.UsedVss?"  ·  VSS":"";
-        Details.Text=s.Partial
-            ?$"部分文件未更新  ·  新增 {s.Copied:N0}  ·  复用 {s.Linked:N0}  ·  沿用历史 {s.Carried:N0}  ·  未能备份 {s.Skipped:N0}  ·  写入 {s.Written/1048576d:N2} MB{vss}"
-            :$"完整备份成功  ·  新增 {s.Copied:N0}  ·  复用 {s.Linked:N0}  ·  写入 {s.Written/1048576d:N2} MB{vss}";
-        ViewIssues.Visibility=s.Partial?Visibility.Visible:Visibility.Collapsed;
-        ShowEmpty("正在打开…");
+        RenderSnapshotHeader();
+        ShowEmpty(T("正在打开…","Opening…"));
         try{
             var data=await Task.Run(()=>Engine.Entries(Root(app.Plan!,s.Id),Engine.Top(s)).ToArray());
             if(seq!=request)return;
@@ -168,7 +283,7 @@ partial class MainWindow : Window
             if(path.Count==0)Browse();
             else if(Sources.SelectedItem==null){
                 if(currentSources.Any(x=>x.Alias==path[0])){path.Clear();Browse();}
-                else ShowEmpty("此时刻没有该来源，请选择其他文件夹");
+                else ShowEmpty(T("此时刻没有该来源，请选择其他文件夹","This source does not exist at this snapshot. Choose another folder."));
             }else Browse();
         }catch(Exception ex){if(seq==request)ShowEmpty(ex.Message);}
     }
@@ -181,7 +296,7 @@ partial class MainWindow : Window
         }).OrderBy(x=>x.Stopped?1:0).ToArray();
         int stoppedCount=currentSources.Count(x=>x.Stopped);
         HideStopped.Visibility=stoppedCount>0?Visibility.Visible:Visibility.Collapsed;
-        HideStopped.Content=$"隐藏已停备 ({stoppedCount})";
+        HideStopped.Content=T($"隐藏已停备 ({stoppedCount})",$"Hide stopped ({stoppedCount})");
         ApplySourceFilter();
     }
     void ApplySourceFilter()
@@ -222,10 +337,7 @@ partial class MainWindow : Window
     {
         if(sortField==field)sortDesc=!sortDesc;
         else {sortField=field;sortDesc=field!=0;}
-        string arrow=sortDesc?" ↓":" ↑";
-        SortNameBtn.Content="名称"+(sortField==0?arrow:"");
-        SortTimeBtn.Content="修改时间"+(sortField==1?arrow:"");
-        SortSizeBtn.Content="大小"+(sortField==2?arrow:"");
+        UpdateSortHeaders();
         page=0;
         if(snapshot!=null&&roots.Length>0)ReadPage(false);
     }
@@ -251,7 +363,7 @@ partial class MainWindow : Window
         var filter=Filter.Text;
         bool customSort=sortField!=0||sortDesc;
         int offset=page*PageSize;
-        ShowEmpty("读取中…");
+        ShowEmpty(T("读取中…","Loading…"));
 
         try{
             if(debounce)await Task.Delay(250,ct);
@@ -269,14 +381,16 @@ partial class MainWindow : Window
             entries=data.Take(PageSize).ToArray();
             Files.ItemsSource=entries;
             if(entries.Length>0)Files.ScrollIntoView(entries[0]);
-            Empty.Text=entries.Length==0?"当前没有匹配项目":"";
+            Empty.Text=entries.Length==0?T("当前没有匹配项目","No matching items"):"";
             Selection();
         }catch(OperationCanceledException) when(ct.IsCancellationRequested){}
         catch(Exception ex){if(seq==request)ShowEmpty(ex.Message);}
     }
     void Selection()
     {
-        Count.Text=$"第 {page+1} 页 · 本页 {Files.Items.Count} 项    已选择 {Files.SelectedItems.Count} 项";
+        Count.Text=T(
+            $"第 {page+1} 页 · 本页 {Files.Items.Count} 项    已选择 {Files.SelectedItems.Count} 项",
+            $"Page {page+1} · {Files.Items.Count} items    {Files.SelectedItems.Count} selected");
         All.IsChecked=Files.SelectedItems.Count==0?false:Files.SelectedItems.Count==Files.Items.Count?true:null;
         Refresh();
     }
@@ -311,7 +425,9 @@ partial class MainWindow : Window
         var single=Files.SelectedItems.Count==1?Files.SelectedItem as Entry:null;
         MenuOpenFolder.Visibility=single is {Folder:true}?Visibility.Visible:Visibility.Collapsed;
         MenuCopySelected.IsEnabled=!app.Busy&&!app.Paused&&Files.SelectedItems.Count>0;
-        MenuCopySelected.Header=Files.SelectedItems.Count>1?$"复制所选 {Files.SelectedItems.Count} 项到…":"复制到…";
+        MenuCopySelected.Header=Files.SelectedItems.Count>1
+            ?T($"复制所选 {Files.SelectedItems.Count} 项到…",$"Copy {Files.SelectedItems.Count} items to…")
+            :T("复制到…","Copy to…");
         MenuCopyName.IsEnabled=Files.SelectedItems.Count>0;
     }
     void MenuOpenFolderClick(object sender,RoutedEventArgs e)
@@ -338,7 +454,10 @@ partial class MainWindow : Window
     {
         if(snapshot is not Snapshot s||app.Plan is not Plan plan||roots.Length==0)return;
         var items=roots;
-        app.Execute(engine=>{engine.Export(plan,s,[],items,null);return $"时间点 {s.Label} 完整性检查通过";},taskName:"完整性检查");
+        app.Execute(engine=>{
+            engine.Export(plan,s,[],items,null);
+            return T($"时间点 {s.Label} 完整性检查通过",$"Snapshot {s.Label} integrity check passed");
+        },taskName:T("完整性检查","Integrity check"));
     }
     void FileKey(object sender,KeyEventArgs e)
     {
@@ -414,15 +533,18 @@ partial class MainWindow : Window
     }
     void CopyItems(Plan p,Snapshot s,string[] parts,Entry[] items)
     {
-        if(app.Busy||app.Paused){MessageBox.Show(this,"请等待当前任务完成或恢复运行后再复制。");return;}
-        var picker=new Microsoft.Win32.OpenFolderDialog{Title="选择独立的复制目标文件夹"};
+        if(app.Busy||app.Paused){MessageBox.Show(this,T("请等待当前任务完成或恢复运行后再复制。","Please wait for the current task to finish or resume before copying."));return;}
+        var picker=new Microsoft.Win32.OpenFolderDialog{Title=T("选择独立的复制目标文件夹","Select a separate destination folder")};
         if(picker.ShowDialog(this)!=true)return;
         var dest=picker.FolderName;
-        var choice=MessageBox.Show(this,$"从 {s.Label} 复制 {items.Length} 项到：\n{dest}\n\n遇到同名项，是否保留两份？\n选择“否”将跳过同名项。","复制到其他位置",MessageBoxButton.YesNoCancel,MessageBoxImage.Question,MessageBoxResult.No);
+        var choice=MessageBox.Show(this,
+            T($"从 {s.Label} 复制 {items.Length} 项到：\n{dest}\n\n遇到同名项，是否保留两份？\n选择“否”将跳过同名项。",
+              $"Copy {items.Length} item(s) from {s.Label} to:\n{dest}\n\nKeep both copies if a file or folder already exists?\nChoose \"No\" to skip existing items."),
+            T("复制到其他位置","Copy to Folder"),MessageBoxButton.YesNoCancel,MessageBoxImage.Question,MessageBoxResult.No);
         if(choice==MessageBoxResult.Cancel)return;
         app.Execute(engine=>{
             var result=engine.Export(p,s,parts,items,dest,choice==MessageBoxResult.Yes);
-            return $"已复制 {result.Done} 项，跳过 {result.Skipped} 项";
-        },taskName:"复制文件",copyDestination:dest);
+            return T($"已复制 {result.Done} 项，跳过 {result.Skipped} 项",$"Copied {result.Done} item(s), skipped {result.Skipped}");
+        },taskName:T("复制文件","Copy files"),copyDestination:dest);
     }
 }

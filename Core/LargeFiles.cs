@@ -18,7 +18,7 @@ public sealed partial class Engine
         if(bytes<Block && written-checkedBytes<Block && timer.ElapsedMilliseconds-checkedAt<5000)return;
         drive??=new DriveInfo(target[..3]);
         var reserve=Math.Clamp(drive.TotalSize/50,1L<<30,10L<<30);
-        if(drive.AvailableFreeSpace-bytes<reserve)throw new IOException("空间不足，已保留安全余量。请释放空间后重试");
+        if(drive.AvailableFreeSpace-bytes<reserve)throw new IOException(L10n.T("空间不足，已保留安全余量。请释放空间后重试","Insufficient disk space (safety margin reserved). Free up space and retry."));
         checkedAt=timer.ElapsedMilliseconds;checkedBytes=written;
     }
 
@@ -46,7 +46,7 @@ public sealed partial class Engine
         if(File.Exists(data)){
             using var h=Open(data);
             var stat=Stat(h);
-            if(state==null||stat.Id!=state.Data)throw new IOException("续传缓存身份异常："+data);
+            if(state==null||stat.Id!=state.Data)throw new IOException(L10n.T("续传缓存身份异常：","Resume cache identity mismatch: ")+data);
             if(stat.Links>1||state.Source!=identity||state.Size!=length||Streams(data).Length>0){
                 h.Dispose();
                 TemporaryTree.Remove(data);
@@ -61,14 +61,14 @@ public sealed partial class Engine
             File.SetAttributes(data,FileAttributes.Normal);
         using(var output=new FileStream(data,state==null?FileMode.CreateNew:FileMode.Open,FileAccess.ReadWrite,FileShare.None,1,FileOptions.SequentialScan)){
             var fileId=Stat(output.SafeFileHandle);
-            if(fileId.Links!=1||state!=null&&fileId.Id!=state.Data)throw new IOException("缓存文件被替换");
+            if(fileId.Links!=1||state!=null&&fileId.Id!=state.Data)throw new IOException(L10n.T("缓存文件被替换","Resume cache file was replaced"));
             var offset=state?.Position??0;
             if(offset<0||offset>length||offset>output.Length)offset=0;
             while(output.Position<offset){
                 int n=output.Read(buffer,0,(int)Math.Min(BufferSize,offset-output.Position));
                 if(n==0)throw new EndOfStreamException();
                 hashState.AppendData(buffer,0,n);
-                Limit("校验断点 "+name,n,output.Position,offset);
+                Limit(L10n.T("校验断点 ","Verifying checkpoint ")+name,n,output.Position,offset);
             }
             if(offset>0&&Convert.ToHexString(hashState.GetCurrentHash())!=state!.Digest){
                 offset=0;
@@ -91,7 +91,7 @@ public sealed partial class Engine
                 int n;
                 try{n=input.Read(buffer,0,(int)Math.Min(BufferSize,length-input.Position));}
                 catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){throw ClassifySourceError(ex,logicalPath);}
-                if(n==0)throw new SourceFileException("持续写入","备份期间源文件缩短："+name,retryable:true);
+                if(n==0)throw new SourceFileException("持续写入",L10n.T("备份期间源文件缩短：","Source file shrank during backup: ")+name,retryable:true);
                 output.Write(buffer,0,n);
                 Measure(time);
                 hashState.AppendData(buffer,0,n);
@@ -141,7 +141,7 @@ public sealed partial class Engine
                 File.Delete(Path.Combine(cachePath,key+".json"));
             }
         }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
-            CacheWarning="快照已提交，续传缓存未完全清理："+ex.Message;
+            CacheWarning=L10n.T("快照已提交，续传缓存未完全清理：","Snapshot committed; resume cache could not be fully cleared: ")+ex.Message;
         }
     }
     public string? CacheWarning {get;private set;}

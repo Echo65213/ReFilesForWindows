@@ -484,7 +484,7 @@ if(!ShadowSet.IsElevated){
     try{
         Job().Backup(isoPlan with {UseVss=true});
         throw new Exception("非管理员启用 VSS 未报错");
-    }catch(IOException ex) when(ex.Message.Contains("管理员")){
+    }catch(IOException ex) when(ex.Message.Contains("管理员")||ex.Message.Contains("administrator",StringComparison.OrdinalIgnoreCase)){
         Check(History(isoPlan).Count()==beforeVss,"VSS 非管理员路径明确拒绝且不产生快照");
     }
 }
@@ -512,8 +512,54 @@ Check(!exSnapNoChange.HasChanges&&exSnapNoChange.Copied==0&&exSnapNoChange.Linke
 File.Delete(exFileNamedModules);
 var exSnapDeleteOnly=Job().Backup(exPlan);
 Check(exSnapDeleteOnly.HasChanges&&exSnapDeleteOnly.Copied==0&&exSnapDeleteOnly.Linked==1,"仅删除文件的快照 HasChanges 为 true");
+
+// Built-in default exclusion rules skip temp/lock/build/media cache junk without touching real user files (including 3D .obj models).
+Check(IsExcluded("~$季度报表.docx",false,DefaultExcludes)&&
+      IsExcluded("movie.td",false,DefaultExcludes)&&
+      IsExcluded("a.pyc",false,DefaultExcludes)&&
+      IsExcluded("Main.class",false,DefaultExcludes)&&
+      IsExcluded("node_modules",true,DefaultExcludes)&&
+      IsExcluded("obj",true,DefaultExcludes)&&
+      IsExcluded("CacheClip",true,DefaultExcludes)&&
+      IsExcluded("Catalog Previews.lrdata",true,DefaultExcludes)&&
+      !IsExcluded("character.obj",false,DefaultExcludes)&&
+      !IsExcluded("季度报表.docx",false,DefaultExcludes)&&
+      !IsExcluded("Program.cs",false,DefaultExcludes)&&
+      !IsExcluded("Cargo.lock",false,DefaultExcludes),"默认排除规则正确跳过临时/锁/编译/渲染缓存且不误杀正常文档与 3D .obj 模型");
 for(int r=0;r<10;r++){
     var repeated=SearchHistory(searchPlan,"a.txt",true,0,10,default);
     if(repeated.Length!=6)throw new Exception("连续搜索结果不一致");
 }
 Check(true,"连续多次全局搜索无 SQLite 游标或事务泄漏");
+
+// === Bilingual localization (auto / zh / en) ===
+var langHome=Dir("LangHome");
+int langEvents=0;
+Action onLang=()=>langEvents++;
+L10n.LanguageChanged+=onLang;
+try{
+    L10n.SetLanguage(L10n.English,persist:true,homeDir:langHome);
+    Check(L10n.IsEnglish&&L10n.Preference==L10n.English&&L10n.T("中文","English")=="English","切换到英文生效");
+    var sampleIssue=new BackupIssue(@"D:\a.txt","A","文件被占用","沿用历史版本","locked",true);
+    var sampleRun=new RunRecord(DateTime.UtcNow.AddSeconds(-5),DateTime.UtcNow,@"E:\Repo","Partial","s1",10,1,8,1,0,2048,false,"ok");
+    Check(sampleIssue.KindDisplay=="File in use"&&sampleIssue.ActionDisplay=="Kept previous","英文模式下历史中文异常记录自动翻译展示");
+    Check(sampleRun.StatusLabel=="Partial"&&sampleRun.DurationText=="5s"&&sampleRun.IssueSummaryText=="1 kept / 0 skipped","英文模式下任务记录状态与耗时正确格式化");
+    if(!ShadowSet.IsElevated){
+        try{Job().Backup(isoPlan with {UseVss=true});throw new Exception("EN VSS 未报错");}
+        catch(IOException ex) when(ex.Message.Contains("administrator",StringComparison.OrdinalIgnoreCase)){
+            Check(true,"英文模式下核心异常报错输出英文");
+        }
+    }
+    L10n.SetLanguage(L10n.Chinese,persist:true,homeDir:langHome);
+    Check(!L10n.IsEnglish&&sampleIssue.KindDisplay=="文件被占用"&&sampleIssue.ActionDisplay=="沿用历史版本","切回中文立即生效并翻译展示");
+    L10n.SetLanguage(L10n.English,persist:true,homeDir:langHome);
+    L10n.SetLanguage(L10n.Chinese,persist:false);
+    L10n.Load(langHome);
+    Check(L10n.Preference==L10n.English&&L10n.IsEnglish,"语言偏好持久化并可重新加载");
+    L10n.SetLanguage(L10n.Auto,persist:true,homeDir:langHome);
+    L10n.Load(langHome);
+    Check(L10n.Preference==L10n.Auto&&langEvents>=3,"跟随系统模式持久化且触发语言变更通知");
+}finally{
+    L10n.LanguageChanged-=onLang;
+    L10n.SetLanguage(L10n.Auto,persist:false);
+}

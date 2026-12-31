@@ -59,7 +59,7 @@ internal sealed partial class DirectoryIndex
                 file.Flush(true);
             }finally{sqlite3_reset(stmt);}
             var length=new FileInfo(path).Length;
-            if(length!=baseSize)throw new IOException("恢复基线长度检查失败，不清理历史");
+            if(length!=baseSize)throw new IOException(L10n.T("恢复基线长度检查失败，不清理历史","Baseline length check failed; history pruning aborted"));
             var compacted=s with {First=cut,BaseId=s.Id,BaseBytes=length,BaseHash=Hash(path)};
             long headerDelta=JsonSerializer.SerializeToUtf8Bytes(compacted).Length-JsonSerializer.SerializeToUtf8Bytes(s).Length;
             if(needed+length+headerDelta<=cap){
@@ -67,7 +67,7 @@ internal sealed partial class DirectoryIndex
                 return compacted;
             }
         }
-        throw new IOException("空间上限不足以保存最新快照和索引，本次未发布，旧备份未删除。请提高空间上限。");
+        throw new IOException(L10n.T("空间上限不足以保存最新快照和索引，本次未发布，旧备份未删除。请提高空间上限。","Storage quota is too small for the latest snapshot and index. Snapshot was not published and older backups were kept. Increase the quota."));
     }
     public long Expired {get;private set;}
 
@@ -101,7 +101,7 @@ internal sealed partial class DirectoryIndex
                         if(!File.Exists(path))continue;
                         var bucket=CheckDir(Path.GetDirectoryName(path)!);
                         using(var handle=Open(path)){
-                            if(Stat(handle).Id!=entry.Index)throw new IOException("过期对象身份异常，停止清理："+path);
+                            if(Stat(handle).Id!=entry.Index)throw new IOException(L10n.T("过期对象身份异常，停止清理：","Expired object identity mismatch; cleanup stopped: ")+path);
                         }
                         TemporaryTree.Remove(path);
                         EmptyParents(bucket);

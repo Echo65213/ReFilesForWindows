@@ -1,11 +1,127 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
+using static TimeBackup.L10n;
 
 namespace TimeBackup;
 
 partial class HelpWindow : Window
 {
-    public HelpWindow()=>InitializeComponent();
+    public HelpWindow()
+    {
+        InitializeComponent();
+        ApplyLanguage();
+        Loaded+=(_,_)=>L10n.LanguageChanged+=ApplyLanguage;
+        Closed+=(_,_)=>L10n.LanguageChanged-=ApplyLanguage;
+    }
+
+    void ApplyLanguage()
+    {
+        int selected=Topics.SelectedIndex>=0?Topics.SelectedIndex:0;
+        Title=T("使用帮助","Help");
+        FooterHint.Text=T("可以同时操作主窗口。按 Esc 关闭帮助。","You can keep using the main window while Help is open. Press Esc to close.");
+
+        var headingStyle=(Style)Resources["Heading"];
+        var bodyStyle=(Style)Resources["Body"];
+        Topics.Items.Clear();
+
+        void AddTopic(string header,string title,(string Sub,string Body)[] sections)
+        {
+            var stack=new StackPanel{Margin=new Thickness(20,16,20,20)};
+            stack.Children.Add(new TextBlock{FontSize=20,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap,Text=title});
+            foreach(var (sub,body) in sections){
+                stack.Children.Add(new TextBlock{Style=headingStyle,Text=sub});
+                stack.Children.Add(new TextBlock{Style=bodyStyle,Text=body});
+            }
+            var scroll=new ScrollViewer{
+                VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
+                Content=stack
+            };
+            Topics.Items.Add(new TabItem{Header=header,Content=scroll});
+        }
+
+        AddTopic(
+            T("第一次备份","First Backup"),
+            T("把重要文件夹备份到另一块磁盘","Back up important folders to another drive"),
+            [
+                (T("1   添加或移出备份来源","1   Add or remove source folders"),
+                 T("在主窗口点击「设置」，在左侧「备份来源」面板点击「＋ 添加文件夹」，选择文档、照片等本地 NTFS 文件夹。可以一次添加多个来源（支持多选移除或按 Delete 删除），注意各来源之间不要互相包含。移出某个文件夹只会停止后续备份，此前时间点里的历史备份仍会保留；在主窗口浏览旧时间点时，已移出的目录会排在左侧列表最下方并标记「已停备」，也可以勾选「隐藏已停备」将其隐藏。",
+                   "Click Settings in the main window, then click \"＋ Add Folders\" on the left to choose local NTFS folders such as Documents or Photos. You can add multiple non-overlapping folders (multi-select or press Delete to remove). Removing a folder only stops future backups while keeping earlier snapshots intact; stopped folders appear at the bottom of the sidebar with a \"Stopped\" badge and can be hidden with \"Hide stopped\".")),
+                (T("2   选择备份位置与计划","2   Choose backup location and schedule"),
+                 T("在设置右侧「备份位置与计划」中，在另一块物理磁盘上新建专用的 NTFS 空文件夹（例如 E:\\ReFiles）作为目标位置，并按需设置备份频率、性能模式、空间上限、排除规则（已默认预填常见临时下载、办公锁文件、开发编译产物与影音渲染缓存，可自由增删或点「补全默认」）、界面语言和可选 VSS。备份位置和来源不能互相包含。",
+                   "On the right side of Settings, create a dedicated empty NTFS folder on another physical drive (for example E:\\ReFiles), then configure backup frequency, performance mode, storage cap, exclusions (pre-filled with common temp downloads, Office/CAD locks, dev build caches, and media render caches; edit freely or click \"Add Defaults\"), UI language, and optional VSS. The destination cannot overlap any source folder.")),
+                (T("3   保存并试一次","3   Save and run your first backup"),
+                 T("选择备份频率，点击「保存设置」和「立即备份」。完成后，右侧时间轴会出现新记录。选择一个样本文件，点「复制到…」，在独立目录打开副本核对内容。",
+                   "Pick a schedule, click Save Settings, then click Back Up Now. Once finished, a new snapshot appears in the Timeline. Select a sample file, click \"Copy to…\", and open the restored copy in a separate folder to verify."))
+            ]);
+
+        AddTopic(
+            T("找回文件","Restore Files"),
+            T("复制旧版本，保留当前文件","Copy an older version without overwriting your current files"),
+            [
+                (T("按时间查找、排序与右键复制","Browse by time, sort, and right-click copy"),
+                 T("比如早上保存的表格在下午被改错了。在右侧选择修改前成功备份的时间点（可勾选「仅看有变化」过滤无改动记录），从左侧选择来源，点击列头可按名称、修改时间或大小排序；也可以在文件上直接右键「复制到…」。误删文件也可以这样找回。",
+                   "If a spreadsheet was edited by mistake later in the day, pick an earlier snapshot on the right (use \"Changes only\" to hide unchanged runs), select the source folder on the left, click column headers to sort by Name, Modified, or Size, or right-click any item and choose \"Copy to…\". Deleted files can be recovered the same way.")),
+                (T("返回上一级","Navigate up"),
+                 T("点击路径里的文件夹名可以直接跳回该层。也可以点「↑ 返回上一级」、按鼠标回退侧键或 Alt + ←。文件列表获得焦点时还可以按 Backspace。",
+                   "Click any folder in the breadcrumb bar to jump directly to it. You can also click \"↑ Up\", press the mouse Back button, Alt + ←, or Backspace while the file list has focus.")),
+                (T("复制到独立位置","Copy to a separate folder"),
+                 T("勾选文件或文件夹，点「复制到…」。目标目录不能与来源或备份位置重叠。遇到同名项时，选「是」会自动编号保留两份，选「否」会跳过整个同名项。",
+                   "Check files or folders and click \"Copy to…\". The destination cannot overlap any source or backup folder. When an item already exists, choosing Yes keeps both with an auto-numbered name; choosing No skips the existing item."))
+            ]);
+
+        AddTopic(
+            T("全局搜索","Global Search"),
+            T("只记得文件名时怎么找","Find a file when you only remember its name"),
+            [
+                (T("跨文件夹和时间点搜索","Search across all folders and snapshots"),
+                 T("在主窗口顶部输入文件名的一部分，按回车。要精确查找 a.txt，可勾选「完整文件名匹配」再搜索。搜索覆盖保留的备份，范围仅限文件名。",
+                   "Type part of a filename in the top search bar and press Enter. Check \"Exact filename\" to match an exact name such as a.txt. Search scans all retained snapshots by filename.")),
+                (T("区分同名文件和不同版本","Tell versions and duplicate names apart"),
+                 T("先看原始路径，再看最近备份时间。同一路径连续多次备份内容相同，只显示最近一次。要查看其中某个具体时间点，请回到主窗口时间轴。",
+                   "Check Original Path first, then Latest Snapshot. Consecutive snapshots with identical content at the same path are collapsed into the most recent one. Use the main Timeline to inspect an exact point in time.")),
+                (T("取回搜索结果","Restore from search results"),
+                 T("选中一行，核对下方的完整路径，点击「复制到…」。结果每页 100 项。如果只需筛选当前目录，请使用文件列表上方的「当前筛选」。",
+                   "Select a row, check the full path shown below the table, and click \"Copy to…\". Results show 100 items per page. To filter only the current directory, use the Filter box above the file list."))
+            ]);
+
+        AddTopic(
+            T("自动备份","Auto Backup"),
+            T("设置备份频率和后台运行方式","Configure schedules and background tray operation"),
+            [
+                (T("自动启动和定时备份","Auto-start and scheduled runs"),
+                 T("勾选「开机自动启动」后，登录 Windows 时程序会进入托盘。还需选择每 15 分钟、每 30 分钟、每小时或每天的备份计划。「仅手动」不会定时执行。",
+                   "Enable \"Start automatically at Windows sign-in\" to launch directly into the system tray. Choose a schedule (every 15 min, 30 min, hourly, or daily); \"Manual only\" disables automatic runs.")),
+                (T("暂停、继续、异常日志和退出","Pause, resume, logs, and exit"),
+                 T("关闭主窗口后，程序仍在托盘运行。右键托盘图标可以暂停、继续、查看异常日志或退出。退出后定时任务会停止。手动备份完成会提示结果；定时备份完全成功时保持安静，若出现部分文件未更新或整轮失败会通过托盘通知提醒。",
+                   "Closing the window minimizes ReFilesForWindows to the tray. Right-click the tray icon to Pause, Resume, open Logs & Issues, or Exit. Manual backups show completion feedback; scheduled backups stay silent on full success and alert you via tray notifications on partial updates or failures.")),
+                (T("选择性能模式","Choose a performance mode"),
+                 T("日常办公可选「智能」，空闲时会提高速度。磁盘繁忙时选「轻量」，首次备份且电脑空闲时可选「高速」。每轮仍需扫描来源目录。",
+                   "Use Smart for everyday work (faster when idle), Light when disk activity is heavy, or Fast for an initial backup when the PC is idle."))
+            ]);
+
+        AddTopic(
+            T("空间与安全","Space & Safety"),
+            T("管理备份空间，检查文件是否可读","Manage quota, verify integrity, and handle locked files"),
+            [
+                (T("增量备份","Incremental backups"),
+                 T("首次完整复制，以后复用未变化的文件。修改后的文件整份保存，大文件支持断点续传。请勿手动删除备份目录中的文件，多个时间点可能共用它们。",
+                   "The first run copies all files; later runs reuse unchanged files via the SQLite catalog. Modified files are stored whole, and large files support resumable checkpoints. Never manually delete files inside the backup repository, as multiple snapshots share them.")),
+                (T("空间上限","Storage cap"),
+                 T("0 表示不限。累计超限时，程序会从最早的时间点开始永久清理。若最新一份完整备份也放不下，本轮会失败并保留历史。临时写入仍需额外磁盘空间。",
+                   "Set 0 for unlimited storage. Once the cap is exceeded, the oldest snapshots are permanently pruned. If even the latest snapshot cannot fit, the run stops and preserves existing history. Temporary staging requires extra free disk space.")),
+                (T("检查完整性","Integrity verification"),
+                 T("在右侧时间轴上右键任意记录选择「检查此时间点完整性」，或在「异常日志」窗口中点击「校验选中时间点」，可逐个核对索引和全部历史文件 SHA-256。备份以明文保存，请保护好备份磁盘，重要数据建议另留独立副本。",
+                   "Right-click any snapshot in the Timeline and select \"Verify snapshot integrity\", or click \"Verify Snapshot\" in Logs & Issues, to verify the index and SHA-256 checksums of all stored files. Backups are stored unencrypted; protect the backup drive and keep an extra off-site copy of critical data.")),
+                (T("文件被占用、异常日志与 VSS","Locked files, issue logs, and VSS"),
+                 T("单个文件被独占占用、权限不足或持续写入时，程序会自动短暂重试；仍无法读取时，已有历史版本的文件会沿用上次有效版本（绝不会误判为删除，也不会被配额清理误删），没有历史版本的新文件会跳过并记录。若目录无法读取、历史对象损坏或目标盘异常，整轮仍会停止以防漏备。时间轴绿点表示完整成功，橙点表示部分文件未更新，可在主窗口点击「异常日志」或「查看异常详情」查看明细（备份盘断开时仍可查看本机失败日志）。如需备份正在使用的文件，可在设置右侧开启「启用 Windows 卷影快照（VSS）」（默认关闭，需右键以管理员身份运行）。",
+                   "If an individual file is exclusively locked, unreadable, or continuously changing, ReFilesForWindows briefly retries and then isolates it: previously backed-up files carry forward their last valid version (never misclassified as deleted or prematurely pruned), while brand-new unreadable files are skipped and logged. Unreadable folders, corrupted historical objects, or destination errors still abort the round to prevent silent omissions. Green dots indicate full success and orange dots indicate partial updates; open Logs & Issues to inspect details (local failure logs remain readable even when the backup drive is offline). To back up files currently in use, enable optional Windows Volume Shadow Copy (VSS) in Settings (off by default, requires Administrator)."))
+            ]);
+
+        Topics.SelectedIndex=selected<Topics.Items.Count?selected:0;
+    }
+
     void HelpKey(object sender,KeyEventArgs e)
     {
         if(e.Key==Key.Escape){e.Handled=true;Close();}

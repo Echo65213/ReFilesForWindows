@@ -73,10 +73,10 @@ internal sealed partial class DirectoryIndex : IDisposable
         if(writer)Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         CheckDir(Path.GetDirectoryName(path)!);
         if(!File.Exists(path)&&(File.Exists(path+"-wal")||File.Exists(path+"-shm")))
-            throw new IOException("索引缺失且存在未合并日志，请先完整保留 database 目录");
+            throw new IOException(L10n.T("索引缺失且存在未合并日志，请先完整保留 database 目录","Index database is missing while WAL/SHM logs remain; keep the database folder intact"));
         foreach(string suffix in new[]{"","-wal","-shm","-journal"}){
             if(File.Exists(path+suffix)&&File.GetAttributes(path+suffix).HasFlag(FileAttributes.ReparsePoint))
-                throw new IOException("索引路径不能是链接");
+                throw new IOException(L10n.T("索引路径不能是链接","Index path cannot be a symbolic link"));
         }
         try{
             Check(sqlite3_open_v2(path,out db,writer?6:1,0));
@@ -84,9 +84,9 @@ internal sealed partial class DirectoryIndex : IDisposable
             Exec("PRAGMA trusted_schema=OFF;PRAGMA cache_size=-4096;PRAGMA temp_store=FILE;");
             var version=Number("PRAGMA user_version");
             if(writer){
-                if(version is not (0 or 3 or 4))throw new IOException("索引版本不受支持");
+                if(version is not (0 or 3 or 4))throw new IOException(L10n.T("索引版本不受支持","Unsupported index schema version"));
                 if(version==0)Exec("PRAGMA auto_vacuum=FULL");
-                if(Scalar("PRAGMA journal_mode=WAL")!="wal")throw new IOException("无法启用 SQLite WAL");
+                if(Scalar("PRAGMA journal_mode=WAL")!="wal")throw new IOException(L10n.T("无法启用 SQLite WAL","Failed to enable SQLite WAL mode"));
                 Exec("PRAGMA synchronous=FULL;");
                 if(version==0){
                     Exec("BEGIN IMMEDIATE;"+Schema);
@@ -99,7 +99,7 @@ internal sealed partial class DirectoryIndex : IDisposable
                 }
             }
             if(version is not (3 or 4)||Scalar("SELECT identity FROM repository")!=DirId(target))
-                throw new IOException("索引版本或仓库身份不匹配");
+                throw new IOException(L10n.T("索引版本或仓库身份不匹配","Index version or repository identity mismatch"));
             schemaVersion=version;
             seq=Number("SELECT coalesce(max(seq),0) FROM snapshots");
         }catch{Dispose();throw;}
@@ -107,7 +107,7 @@ internal sealed partial class DirectoryIndex : IDisposable
 
     void Check(int rc)
     {
-        if(rc!=0)throw new IOException($"SQLite 错误 {rc}："+(db==0?"无法打开索引":Marshal.PtrToStringUTF8(sqlite3_errmsg(db))));
+        if(rc!=0)throw new IOException(L10n.T($"SQLite 错误 {rc}：",$"SQLite error {rc}: ")+(db==0?L10n.T("无法打开索引","Cannot open index"):Marshal.PtrToStringUTF8(sqlite3_errmsg(db))));
     }
     void Exec(string sql)=>Check(sqlite3_exec(db,sql,0,0,0));
     IntPtr Bind(string sql,object[] values,bool cache=true)
@@ -138,26 +138,26 @@ internal sealed partial class DirectoryIndex : IDisposable
         if(result!=101)Check(result);
         return false;
     }
-    static string Text(IntPtr stmt,int col=0)=>Marshal.PtrToStringUTF8(sqlite3_column_text(stmt,col))??throw new IOException("索引缺失字段");
+    static string Text(IntPtr stmt,int col=0)=>Marshal.PtrToStringUTF8(sqlite3_column_text(stmt,col))??throw new IOException(L10n.T("索引缺失字段","Missing column value in index"));
     void Run(string sql,params object[] values)
     {
         var stmt=Bind(sql,values);
-        try{if(Row(stmt))throw new IOException("意外的查询结果");}
+        try{if(Row(stmt))throw new IOException(L10n.T("意外的查询结果","Unexpected SQLite query result"));}
         finally{sqlite3_reset(stmt);}
     }
     long Number(string sql,params object[] values)
     {
         var stmt=Bind(sql,values);
-        try{return Row(stmt)?sqlite3_column_int64(stmt,0):throw new IOException("时间点不存在");}
+        try{return Row(stmt)?sqlite3_column_int64(stmt,0):throw new IOException(L10n.T("时间点不存在","Snapshot not found"));}
         finally{sqlite3_reset(stmt);}
     }
     string Scalar(string sql,params object[] values)
     {
         var stmt=Bind(sql,values);
-        try{return Row(stmt)?Text(stmt):throw new IOException("索引缺少记录");}
+        try{return Row(stmt)?Text(stmt):throw new IOException(L10n.T("索引缺少记录","Missing record in index"));}
         finally{sqlite3_reset(stmt);}
     }
-    static T Parse<T>(string json)=>JsonSerializer.Deserialize<T>(json)??throw new IOException("索引内容为空");
+    static T Parse<T>(string json)=>JsonSerializer.Deserialize<T>(json)??throw new IOException(L10n.T("索引内容为空","Empty index payload"));
 
     public IEnumerable<Snapshot> History(int skip)
     {
@@ -166,7 +166,7 @@ internal sealed partial class DirectoryIndex : IDisposable
         try{
             while(Row(stmt)){
                 var s=Parse<Snapshot>(Text(stmt));
-                if(s.Plan.Identity!=repoIdentity)throw new IOException("仓库身份不匹配");
+                if(s.Plan.Identity!=repoIdentity)throw new IOException(L10n.T("仓库身份不匹配","Repository identity mismatch"));
                 yield return s;
             }
         }finally{sqlite3_finalize(stmt);}
@@ -201,14 +201,14 @@ internal sealed partial class DirectoryIndex : IDisposable
 
     public void CheckIndex(Snapshot s)
     {
-        if(Scalar("PRAGMA quick_check")!="ok")throw new IOException("SQLite 索引自检失败");
+        if(Scalar("PRAGMA quick_check")!="ok")throw new IOException(L10n.T("SQLite 索引自检失败","SQLite index quick_check failed"));
         var dir=CheckDir(Root(s.Plan,s.Id));
         if(Hash(Path.Combine(dir,"changes.jsonl"))!=s.RootHash)
-            throw new IOException("当前快照的增量日志校验失败");
+            throw new IOException(L10n.T("当前快照的增量日志校验失败","Snapshot delta log checksum mismatch"));
         if(s.IssuesHash.Length>0){
             var issueFile=Path.Combine(dir,"issues.jsonl");
             if(!File.Exists(issueFile)||Hash(issueFile)!=s.IssuesHash)
-                throw new IOException("当前快照的异常明细日志校验失败");
+                throw new IOException(L10n.T("当前快照的异常明细日志校验失败","Snapshot issue log checksum mismatch"));
         }
     }
 
@@ -218,9 +218,9 @@ internal sealed partial class DirectoryIndex : IDisposable
         var at=Number("SELECT seq FROM snapshots WHERE id=?",id);
         var stmt=Bind("SELECT entry FROM versions WHERE parent=? AND name=? AND born<=? AND (ended IS NULL OR ended>?)",[parent,name,at,at]);
         try{
-            if(!Row(stmt))throw new IOException("此时间点不存在该项目："+name);
+            if(!Row(stmt))throw new IOException(L10n.T("此时间点不存在该项目：","Item does not exist in this snapshot: ")+name);
             var item=Parse<Entry>(Text(stmt));
-            if(item.Name!=name)throw new IOException("索引名称不一致");
+            if(item.Name!=name)throw new IOException(L10n.T("索引名称不一致","Index entry name mismatch"));
             return item;
         }finally{sqlite3_reset(stmt);}
     }
@@ -239,7 +239,7 @@ internal sealed partial class DirectoryIndex : IDisposable
     {
         Run("UPDATE versions SET ended=? WHERE parent=? AND name=? AND ended IS NULL",seq,delta.Parent,delta.Name);
         if(delta.Item is Entry e){
-            if(Name(e.Name)!=delta.Name)throw new IOException("版本记录名称不匹配");
+            if(Name(e.Name)!=delta.Name)throw new IOException(L10n.T("版本记录名称不匹配","Version record name mismatch"));
             Run("INSERT INTO versions(parent,name,born,folder,entry,bytes,log_bytes) VALUES(?,?,?,?,?,?,?)",
                 delta.Parent,delta.Name,seq,e.Folder?1:0,JsonSerializer.Serialize(e),checked(e.Length+(e.Streams?.Sum(x=>x.Length)??0)),encoded==0?JsonSerializer.SerializeToUtf8Bytes(delta).Length+Environment.NewLine.Length:encoded);
         }
@@ -291,7 +291,7 @@ internal sealed partial class DirectoryIndex : IDisposable
     }
     static string Hash(string file)
     {
-        if(File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint))throw new IOException("无效的增量日志");
+        if(File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint))throw new IOException(L10n.T("无效的增量日志","Invalid delta log"));
         using var f=File.OpenRead(file);
         return Convert.ToHexString(SHA256.HashData(f));
     }
@@ -314,23 +314,23 @@ internal sealed partial class DirectoryIndex : IDisposable
         var versions=CheckDir(Directory.CreateDirectory(Path.Combine(target,"versions")).FullName);
         if(seq>0){
             var head=Scalar("SELECT id FROM snapshots WHERE seq=?",seq);
-            if(!Directory.Exists(Root(p,head)))throw new IOException("已提交的快照目录缺失："+head);
+            if(!Directory.Exists(Root(p,head)))throw new IOException(L10n.T("已提交的快照目录缺失：","Committed snapshot folder missing: ")+head);
             if(!File.Exists(Pending(target))&&!Directory.EnumerateDirectories(versions,$"v3_{seq+1:D14}_*").Any())return;
         }
         var dirs=Directory.EnumerateDirectories(versions,"v3_*")
             .Where(x=>File.Exists(Path.Combine(x,"snapshot.json"))).Select(x=>Path.GetFileName(x)).Order(StringComparer.Ordinal).ToArray();
         if(dirs.Length==0){
-            if(seq!=0)throw new IOException("快照目录缺失");
+            if(seq!=0)throw new IOException(L10n.T("快照目录缺失","Snapshot directory missing"));
             ClearPending();
             return;
         }
         var latest=Read<Snapshot>(Path.Combine(CheckDir(Root(p,dirs[^1])),"snapshot.json"));
-        if(latest.Plan.Identity!=p.Identity||latest.First<1||latest.Id!=dirs[^1])throw new IOException("快照头异常");
+        if(latest.Plan.Identity!=p.Identity||latest.First<1||latest.Id!=dirs[^1])throw new IOException(L10n.T("快照头异常","Invalid snapshot header"));
         var floor=latest.First;
         MarkPending();
         if(seq<floor-1){
             var anchor=Path.Combine(CheckDir(Root(p,latest.BaseId)),"baseline.jsonl");
-            if(Hash(anchor)!=latest.BaseHash)throw new IOException("历史基线校验失败");
+            if(Hash(anchor)!=latest.BaseHash)throw new IOException(L10n.T("历史基线校验失败","Historical baseline checksum mismatch"));
             Exec("BEGIN IMMEDIATE; DELETE FROM snapshots; DELETE FROM versions; DELETE FROM issues;");
             seq=floor-1;
             foreach(var line in File.ReadLines(anchor)){
@@ -341,15 +341,15 @@ internal sealed partial class DirectoryIndex : IDisposable
         }
         foreach(var id in dirs){
             if(string.CompareOrdinal(id,$"v3_{seq+1:D14}_")<0)continue;
-            if(!id.StartsWith($"v3_{seq+1:D14}_",StringComparison.Ordinal))throw new IOException("增量日志序号不连续");
+            if(!id.StartsWith($"v3_{seq+1:D14}_",StringComparison.Ordinal))throw new IOException(L10n.T("增量日志序号不连续","Non-contiguous snapshot sequence number"));
             var folder=CheckDir(Root(p,id));
             var s=Read<Snapshot>(Path.Combine(folder,"snapshot.json"));
             var path=Path.Combine(folder,"changes.jsonl");
-            if(s.Id!=id||s.Plan.Identity!=p.Identity||Hash(path)!=s.RootHash)throw new IOException("增量日志校验失败："+id);
+            if(s.Id!=id||s.Plan.Identity!=p.Identity||Hash(path)!=s.RootHash)throw new IOException(L10n.T("增量日志校验失败：","Delta log checksum mismatch: ")+id);
             pendingIssues.Clear();
             if(s.IssuesHash.Length>0){
                 var issuePath=Path.Combine(folder,"issues.jsonl");
-                if(!File.Exists(issuePath)||Hash(issuePath)!=s.IssuesHash)throw new IOException("异常明细日志校验失败："+id);
+                if(!File.Exists(issuePath)||Hash(issuePath)!=s.IssuesHash)throw new IOException(L10n.T("异常明细日志校验失败：","Issue log checksum mismatch: ")+id);
                 foreach(var line in File.ReadLines(issuePath)){
                     ct.ThrowIfCancellationRequested();
                     if(!string.IsNullOrWhiteSpace(line))pendingIssues.Add(Parse<BackupIssue>(line));

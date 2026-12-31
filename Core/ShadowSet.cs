@@ -104,21 +104,23 @@ public sealed class ShadowSet : IDisposable
 
     public static ShadowSet Create(IEnumerable<string> sourcePaths,CancellationToken token,Action<string>? progress=null)
     {
-        var roots=sourcePaths.Select(p=>Path.GetPathRoot(p)??throw new IOException("无效来源卷："+p))
+        var roots=sourcePaths.Select(p=>Path.GetPathRoot(p)??throw new IOException(L10n.T("无效来源卷：","Invalid source volume: ")+p))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        if(roots.Length==0)throw new IOException("没有可用于创建卷影快照的来源卷");
+        if(roots.Length==0)throw new IOException(L10n.T("没有可用于创建卷影快照的来源卷","No source volumes available for VSS shadow copy"));
         if(!IsElevated)
-            throw new IOException("启用 Windows 卷影快照（VSS）需要管理员权限。请右键以管理员身份运行程序，或在设置中关闭 VSS 后重试。");
+            throw new IOException(L10n.T(
+                "启用 Windows 卷影快照（VSS）需要管理员权限。请右键以管理员身份运行程序，或在设置中关闭 VSS 后重试。",
+                "Windows Volume Shadow Copy (VSS) requires administrator privileges. Run as administrator or disable VSS in Settings."));
 
         int comHr=CoInitializeEx(IntPtr.Zero,CoInitMultithreaded);
         bool initialized=comHr is 0 or 1;
         if(!initialized&&comHr!=RpcEChangedMode)
-            throw new IOException($"无法初始化 COM 以启动卷影快照（0x{comHr:X8}）");
+            throw new IOException(L10n.T($"无法初始化 COM 以启动卷影快照（0x{comHr:X8}）",$"Failed to initialize COM for VSS (0x{comHr:X8})"));
 
         IntPtr ptr=IntPtr.Zero;
         try{
-            progress?.Invoke("正在创建卷影快照（VSS）…");
-            CheckVss(CreateVssBackupComponentsInternal(out ptr),"创建 VSS 组件");
+            progress?.Invoke(L10n.T("正在创建卷影快照（VSS）…","Creating VSS shadow copy…"));
+            CheckVss(CreateVssBackupComponentsInternal(out ptr),L10n.T("创建 VSS 组件","Create VSS components"));
             var shadow=new ShadowSet(ptr,initialized);
             ptr=IntPtr.Zero;
             initialized=false;
@@ -138,39 +140,39 @@ public sealed class ShadowSet : IDisposable
     void Initialize(string[] roots,CancellationToken token,Action<string>? progress)
     {
         token.ThrowIfCancellationRequested();
-        CheckVss(Slot<FnInit>(backup,5)(backup,IntPtr.Zero),"初始化 VSS 备份");
-        CheckVss(Slot<FnSetContext>(backup,35)(backup,VssCtxBackup),"设置 VSS 上下文");
-        CheckVss(Slot<FnSetBackupState>(backup,6)(backup,false,false,VssBtCopy,false),"设置 VSS 备份状态");
+        CheckVss(Slot<FnInit>(backup,5)(backup,IntPtr.Zero),L10n.T("初始化 VSS 备份","Initialize VSS backup"));
+        CheckVss(Slot<FnSetContext>(backup,35)(backup,VssCtxBackup),L10n.T("设置 VSS 上下文","Set VSS context"));
+        CheckVss(Slot<FnSetBackupState>(backup,6)(backup,false,false,VssBtCopy,false),L10n.T("设置 VSS 备份状态","Set VSS backup state"));
 
-        progress?.Invoke("正在准备卷影快照（VSS）…");
-        CheckVss(Slot<FnAsync>(backup,9)(backup,out var metaAsync),"收集 VSS 写入器信息");
-        WaitAsync(metaAsync,token,"收集 VSS 写入器信息");
+        progress?.Invoke(L10n.T("正在准备卷影快照（VSS）…","Preparing VSS shadow copy…"));
+        CheckVss(Slot<FnAsync>(backup,9)(backup,out var metaAsync),L10n.T("收集 VSS 写入器信息","Gather VSS writer metadata"));
+        WaitAsync(metaAsync,token,L10n.T("收集 VSS 写入器信息","Gather VSS writer metadata"));
         writersGathered=true;
 
-        CheckVss(Slot<FnStartSet>(backup,36)(backup,out setId),"创建 VSS 快照集");
+        CheckVss(Slot<FnStartSet>(backup,36)(backup,out setId),L10n.T("创建 VSS 快照集","Start VSS snapshot set"));
         var snapshotIds=new List<(string Root,Guid Id)>();
         foreach(var root in roots){
             token.ThrowIfCancellationRequested();
-            CheckVss(Slot<FnIsVolSupported>(backup,44)(backup,Guid.Empty,root,out var supported),$"检查卷 {root} 是否支持 VSS");
-            if(!supported)throw new IOException($"卷 {root} 不支持 Windows 卷影快照（VSS）。");
-            CheckVss(Slot<FnAddVol>(backup,37)(backup,root,Guid.Empty,out var snapId),$"添加卷 {root} 到快照集");
+            CheckVss(Slot<FnIsVolSupported>(backup,44)(backup,Guid.Empty,root,out var supported),L10n.T($"检查卷 {root} 是否支持 VSS",$"Check VSS support on volume {root}"));
+            if(!supported)throw new IOException(L10n.T($"卷 {root} 不支持 Windows 卷影快照（VSS）。",$"Volume {root} does not support Windows VSS."));
+            CheckVss(Slot<FnAddVol>(backup,37)(backup,root,Guid.Empty,out var snapId),L10n.T($"添加卷 {root} 到快照集",$"Add volume {root} to snapshot set"));
             snapshotIds.Add((root,snapId));
         }
 
-        CheckVss(Slot<FnAsync>(backup,14)(backup,out var prepAsync),"通知 VSS 准备备份");
-        WaitAsync(prepAsync,token,"通知 VSS 准备备份");
+        CheckVss(Slot<FnAsync>(backup,14)(backup,out var prepAsync),L10n.T("通知 VSS 准备备份","Prepare for VSS backup"));
+        WaitAsync(prepAsync,token,L10n.T("通知 VSS 准备备份","Prepare for VSS backup"));
         prepared=true;
 
-        progress?.Invoke("正在生成卷影快照（VSS）…");
-        CheckVss(Slot<FnAsync>(backup,38)(backup,out var snapAsync),"生成卷影快照");
-        WaitAsync(snapAsync,token,"生成卷影快照");
+        progress?.Invoke(L10n.T("正在生成卷影快照（VSS）…","Finalizing VSS shadow copy…"));
+        CheckVss(Slot<FnAsync>(backup,38)(backup,out var snapAsync),L10n.T("生成卷影快照","Create shadow copy"));
+        WaitAsync(snapAsync,token,L10n.T("生成卷影快照","Create shadow copy"));
 
         foreach(var (root,snapId) in snapshotIds){
             VssSnapshotProp prop=default;
             try{
-                CheckVss(Slot<FnGetProps>(backup,42)(backup,snapId,out prop),$"读取卷 {root} 快照属性");
+                CheckVss(Slot<FnGetProps>(backup,42)(backup,snapId,out prop),L10n.T($"读取卷 {root} 快照属性",$"Read snapshot properties for {root}"));
                 var device=Marshal.PtrToStringUni(prop.SnapshotDeviceObject);
-                if(string.IsNullOrWhiteSpace(device))throw new IOException($"卷 {root} 未返回有效的卷影设备路径");
+                if(string.IsNullOrWhiteSpace(device))throw new IOException(L10n.T($"卷 {root} 未返回有效的卷影设备路径",$"Volume {root} did not return a valid shadow device path"));
                 volumes[root]=device.TrimEnd('\\');
             }finally{
                 VssFreeSnapshotProperties(ref prop);
@@ -192,7 +194,7 @@ public sealed class ShadowSet : IDisposable
         completed=true;
         try{
             int hr=Slot<FnAsync>(backup,27)(backup,out var doneAsync);
-            if(hr>=0&&doneAsync!=IntPtr.Zero)WaitAsync(doneAsync,token,"完成 VSS 备份");
+            if(hr>=0&&doneAsync!=IntPtr.Zero)WaitAsync(doneAsync,token,L10n.T("完成 VSS 备份","Complete VSS backup"));
         }catch{}
     }
 
@@ -252,14 +254,14 @@ public sealed class ShadowSet : IDisposable
                 }
                 if(Environment.TickCount64>deadline){
                     try{cancel(asyncPtr);}catch{}
-                    throw new IOException($"卷影快照（VSS）{step}超时，已取消操作。");
+                    throw new IOException(L10n.T($"卷影快照（VSS）{step}超时，已取消操作。",$"VSS operation '{step}' timed out and was cancelled."));
                 }
                 CheckVss(wait(asyncPtr,250),step);
                 CheckVss(query(asyncPtr,out int status,IntPtr.Zero),step);
                 if(status==VssSAsyncPending)continue;
                 if(status is 0 or VssSAsyncFinished)return;
-                if(status==VssSAsyncCancelled)throw new IOException($"卷影快照（VSS）{step}被系统取消（0x{status:X8}）。");
-                if(status>0)throw new IOException($"卷影快照（VSS）{step}返回异常状态（0x{status:X8}）。");
+                if(status==VssSAsyncCancelled)throw new IOException(L10n.T($"卷影快照（VSS）{step}被系统取消（0x{status:X8}）。",$"VSS operation '{step}' was cancelled by the system (0x{status:X8})."));
+                if(status>0)throw new IOException(L10n.T($"卷影快照（VSS）{step}返回异常状态（0x{status:X8}）。",$"VSS operation '{step}' returned an unexpected status (0x{status:X8})."));
                 CheckVss(status,step);
             }
         }finally{
@@ -271,14 +273,14 @@ public sealed class ShadowSet : IDisposable
     {
         if(hr>=0)return;
         string detail=hr switch{
-            EAccessDenied=>"权限不足，启用卷影快照（VSS）需要以管理员身份运行程序",
-            unchecked((int)0x80042302)=>"VSS 服务或组件返回错误，请检查 Volume Shadow Copy 服务是否正常",
-            unchecked((int)0x80042308)=>"目标卷不存在或未就绪",
-            unchecked((int)0x8004230C)=>"当前卷或提供程序不支持卷影快照",
-            unchecked((int)0x80042316)=>"系统正在执行另一项卷影快照操作，请稍后重试",
-            unchecked((int)0x8004231F)=>"卷影存储空间不足，无法创建快照",
-            _=>$"错误代码 0x{hr:X8}"
+            EAccessDenied=>L10n.T("权限不足，启用卷影快照（VSS）需要以管理员身份运行程序","Access denied; administrator privileges are required for VSS"),
+            unchecked((int)0x80042302)=>L10n.T("VSS 服务或组件返回错误，请检查 Volume Shadow Copy 服务是否正常","VSS service returned an error; check the Volume Shadow Copy service"),
+            unchecked((int)0x80042308)=>L10n.T("目标卷不存在或未就绪","Target volume does not exist or is not ready"),
+            unchecked((int)0x8004230C)=>L10n.T("当前卷或提供程序不支持卷影快照","This volume or provider does not support shadow copies"),
+            unchecked((int)0x80042316)=>L10n.T("系统正在执行另一项卷影快照操作，请稍后重试","Another shadow copy operation is already in progress; try again later"),
+            unchecked((int)0x8004231F)=>L10n.T("卷影存储空间不足，无法创建快照","Insufficient shadow copy storage space"),
+            _=>L10n.T($"错误代码 0x{hr:X8}",$"Error code 0x{hr:X8}")
         };
-        throw new IOException($"卷影快照（VSS）{step}失败：{detail}",hr);
+        throw new IOException(L10n.T($"卷影快照（VSS）{step}失败：{detail}",$"VSS '{step}' failed: {detail}"),hr);
     }
 }

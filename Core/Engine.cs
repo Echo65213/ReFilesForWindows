@@ -63,7 +63,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
             rate=!free?8:latency>100?Math.Min(16,budget):latency>40?Math.Min(32,budget):budget;
             latency=0;
             if(busy>=2||m.Available is >0 and <805306368){
-                progress("资源紧张，暂缓 30 秒");
+                progress(L10n.T("资源紧张，暂缓 30 秒","System busy, backing off for 30s"));
                 if(token.WaitHandle.WaitOne(30000))token.ThrowIfCancellationRequested();
                 busy=0;
             }
@@ -72,7 +72,9 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         traffic+=bytes;
         if(now>=refresh){
             var speed=(traffic-windowBytes)*1000d/(Math.Max(1,now-windowStart)*1048576d);
-            progress(total>0?$"{pos*100d/total:F1}% · {speed:F1} MiB/s · {name}":$"已处理 {copied+linked+carried+skipped:N0} 个文件 · {name}");
+            progress(total>0
+                ?$"{pos*100d/total:F1}% · {speed:F1} MiB/s · {name}"
+                :L10n.T($"已处理 {copied+linked+carried+skipped:N0} 个文件 · {name}",$"Processed {copied+linked+carried+skipped:N0} files · {name}"));
             windowBytes=traffic;windowStart=now;refresh=now+500;
         }
         // Charge elapsed work against both budgets. Only sleep in batches (Windows timer granularity).
@@ -90,13 +92,13 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         if(ex is SourceFileException sfe)return sfe;
         int code=Win32Code(ex);
         if(ex is FileNotFoundException or DirectoryNotFoundException||code is 2 or 3)
-            return new SourceFileException("文件已移除","扫描期间文件已不存在",retryable:false,missing:true,inner:ex);
+            return new SourceFileException("文件已移除",L10n.T("扫描期间文件已不存在","File disappeared during scan"),retryable:false,missing:true,inner:ex);
         if(code is 32 or 33)
-            return new SourceFileException("文件被占用","文件正被其他程序独占占用，无法读取",retryable:true,missing:false,inner:ex);
+            return new SourceFileException("文件被占用",L10n.T("文件正被其他程序独占占用，无法读取","File is exclusively locked by another program"),retryable:true,missing:false,inner:ex);
         if(ex is UnauthorizedAccessException||code==5)
-            return new SourceFileException("权限不足","读取文件权限不足或被安全策略阻止",retryable:true,missing:false,inner:ex);
+            return new SourceFileException("权限不足",L10n.T("读取文件权限不足或被安全策略阻止","Access denied or blocked by security policy"),retryable:true,missing:false,inner:ex);
         if(ex is EndOfStreamException)
-            return new SourceFileException("持续写入","备份期间文件长度持续变化",retryable:true,missing:false,inner:ex);
+            return new SourceFileException("持续写入",L10n.T("备份期间文件长度持续变化","File size kept changing during backup"),retryable:true,missing:false,inner:ex);
         return new SourceFileException("读取异常",ex.Message,retryable:true,missing:false,inner:ex);
     }
 
@@ -120,7 +122,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         foreach(var name in path){
             ct.ThrowIfCancellationRequested();
             parent=db.Lookup(snapshot.Id,parent.Index,name);
-            if(!parent.Folder)throw new IOException("此时间点没有该目录，请返回上一级");
+            if(!parent.Folder)throw new IOException(L10n.T("此时间点没有该目录，请返回上一级","This folder does not exist at this snapshot; please go up"));
         }
         foreach(var item in db.Children(snapshot.Id,parent.Index,ct,skip))yield return item;
     }
@@ -146,7 +148,9 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
     static void CheckQuota(long total,long cap)
     {
         if(cap>0&&total>cap)
-            throw new IOException($"本次文件至少需要 {total/1073741824d:N3} GiB，超过空间上限 {cap/1073741824d:N3} GiB。已停止，未删除旧备份。");
+            throw new IOException(L10n.T(
+                $"本次文件至少需要 {total/1073741824d:N3} GiB，超过空间上限 {cap/1073741824d:N3} GiB。已停止，未删除旧备份。",
+                $"This backup requires at least {total/1073741824d:N3} GiB, exceeding the {cap/1073741824d:N3} GiB quota. Stopped without deleting older backups."));
     }
 
     void VerifyHistoryObject(string target,Entry prior)
@@ -156,7 +160,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         var saved=Stat(held);
         if(saved.Id!=prior.Index||new FileInfo(before).Length!=prior.Length||
            !File.GetAttributes(before).HasFlag(FileAttributes.ReadOnly)||File.GetLastWriteTimeUtc(before)!=prior.Modified)
-            throw new IOException("历史文件异常，请执行完整性检查："+before);
+            throw new IOException(L10n.T("历史文件异常，请执行完整性检查：","Historical object mismatch, please run integrity verification: ")+before);
         if(prior.Streams!=null)CheckOrCopyStreams(before,null,prior.Streams);
     }
 
@@ -181,7 +185,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         var start=DateTime.UtcNow;
         foreach(var src in p.Sources){
             var dir=CheckDir(src.Path);
-            if(DirId(dir)!=src.Identity||Overlap(dir,p.Target))throw new IOException("来源路径或身份改变："+src.Path);
+            if(DirId(dir)!=src.Identity||Overlap(dir,p.Target))throw new IOException(L10n.T("来源路径或身份改变：","Source folder path or identity changed: ")+src.Path);
         }
         using ShadowSet? shadow=p.UseVss?ShadowSet.Create(p.Sources.Select(x=>x.Path),token,progress):null;
         var staging=CheckDir(Directory.CreateDirectory(Path.Combine(p.Target,".staging")).FullName);
@@ -196,7 +200,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
             long required=0;
             void PrecheckDir(string scanDir,int depth)
             {
-                if(depth>180)throw new IOException("目录层级过深："+scanDir);
+                if(depth>180)throw new IOException(L10n.T("目录层级过深：","Directory nesting too deep: ")+scanDir);
                 foreach(var item in new DirectoryInfo(scanDir).EnumerateFileSystemInfos("*",new EnumerationOptions{
                     RecurseSubdirectories=false,AttributesToSkip=0,IgnoreInaccessible=false})){
                     token.ThrowIfCancellationRequested();
@@ -204,7 +208,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                     if(IsExcluded(item.Name,isDir,p.Excludes))continue;
                     if(isDir){
                         if(item.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                            throw new IOException("不支持链接目录："+item.FullName);
+                            throw new IOException(L10n.T("不支持链接目录：","Symbolic link folders are not supported: ")+item.FullName);
                         PrecheckDir(item.FullName,depth+1);
                     }else if(item is FileInfo file&&!item.Attributes.HasFlag(FileAttributes.ReparsePoint)){
                         try{
@@ -222,7 +226,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         foreach(var src in p.Sources){
             Limit(src.Alias);
             if(shadow==null&&(DirId(CheckDir(src.Path))!=src.Identity||Overlap(src.Path,p.Target)))
-                throw new IOException("来源路径或身份改变："+src.Path);
+                throw new IOException(L10n.T("来源路径或身份改变：","Source folder path or identity changed: ")+src.Path);
             Walk(src.Path,"root",Name(src.Alias),0,src.Alias);
         }
         var digest=catalog.Seal(token);
@@ -241,20 +245,20 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
             catalog.ClearPending();
             catalog.Collect(p);
         }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
-            CacheWarning="快照已提交，部分过期文件待清理，下次备份前重试："+ex.Message;
+            CacheWarning=L10n.T("快照已提交，部分过期文件待清理，下次备份前重试：","Snapshot committed; some expired files could not be removed and will be retried next backup: ")+ex.Message;
         }
         FinishCache();
         return result;
 
         void Walk(string logicalDir,string parent,string alias,int depth,string srcAlias)
         {
-            if(depth>180)throw new IOException("目录层级过深："+logicalDir);
+            if(depth>180)throw new IOException(L10n.T("目录层级过深：","Directory nesting too deep: ")+logicalDir);
             string readDir=shadow?.Map(logicalDir)??logicalDir;
             Microsoft.Win32.SafeHandles.SafeFileHandle handle;
             try{
                 if(shadow==null)CheckDir(logicalDir);
                 else if((File.GetAttributes(readDir)&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=FileAttributes.Directory)
-                    throw new IOException("目录不可用或为链接："+logicalDir);
+                    throw new IOException(L10n.T("目录不可用或为链接：","Folder is unavailable or is a symbolic link: ")+logicalDir);
                 handle=Open(readDir,true);
             }catch(Exception ex) when(depth>0&&IsMissingError(ex)&&!Directory.Exists(readDir)){
                 // Directory was removed concurrently during scan; leave unseen so Seal marks deletion.
@@ -297,7 +301,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                         if(isDir){
                             Name(f.Name);
                             if(f.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                                throw new IOException("不支持链接或联接目录："+Path.Combine(logicalDir,f.Name));
+                                throw new IOException(L10n.T("不支持链接或联接目录：","Symbolic links and junctions are not supported: ")+Path.Combine(logicalDir,f.Name));
                             Walk(Path.Combine(logicalDir,f.Name),folder.Index,f.Name,depth+1,srcAlias);
                             continue;
                         }
@@ -331,7 +335,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                     catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){throw ClassifySourceError(ex,logicalPath);}
                     if(attr.HasFlag(FileAttributes.Directory))return;
                     if((attr&(FileAttributes.ReparsePoint|FileAttributes.Offline|FileAttributes.Encrypted|FileAttributes.SparseFile))!=0)
-                        throw new SourceFileException("不支持的文件类型","不支持链接、云端占位、加密或稀疏文件",retryable:false);
+                        throw new SourceFileException("不支持的文件类型",L10n.T("不支持链接、云端占位、加密或稀疏文件","Symbolic links, cloud placeholder, encrypted, or sparse files are not supported"),retryable:false);
 
                     StreamPart[] streams;
                     try{streams=Streams(readPath);}
@@ -361,7 +365,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                             bool changed;
                             try{changed=DirId(readPath)!=info.Id||Stat(input.SafeFileHandle).Change!=info.Change;}
                             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){throw ClassifySourceError(ex,logicalPath);}
-                            if(changed)throw new SourceFileException("持续写入","备份期间文件发生变化",retryable:true);
+                            if(changed)throw new SourceFileException("持续写入",L10n.T("备份期间文件发生变化","File changed during backup"),retryable:true);
                             currentBytes=checked(currentBytes+fileTotal);
                             catalog.MarkSeen(priorRow);
                             linked++;
@@ -380,7 +384,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                             unstable=DirId(readPath)!=info.Id||input.Position!=size||input.Length!=size||
                                 File.GetLastWriteTimeUtc(input.SafeFileHandle)!=modified||Stat(input.SafeFileHandle).Change!=info.Change;
                         }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){throw ClassifySourceError(ex,logicalPath);}
-                        if(unstable)throw new SourceFileException("持续写入","备份期间文件内容持续变化",retryable:true);
+                        if(unstable)throw new SourceFileException("持续写入",L10n.T("备份期间文件内容持续变化","File content kept changing during backup"),retryable:true);
 
                         if(size<Block){
                             File.SetLastWriteTimeUtc(to,modified);
@@ -447,19 +451,19 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
     {
         preference=current.Speed;
         CheckRepo(current);
-        if(s.Plan.Identity!=current.Identity)throw new IOException("快照与仓库不匹配");
+        if(s.Plan.Identity!=current.Identity)throw new IOException(L10n.T("快照与仓库不匹配","Snapshot does not match this repository"));
         CheckDir(Root(current,s.Id));
         using var catalog=new DirectoryIndex(current.Target);
         if(output==null)catalog.CheckIndex(s);
         var parent=Top(s);
         foreach(string part in path){
             parent=catalog.Lookup(s.Id,parent.Index,part);
-            if(!parent.Folder)throw new IOException("无效快照路径");
+            if(!parent.Folder)throw new IOException(L10n.T("无效快照路径","Invalid snapshot path"));
         }
         if(output!=null){
             output=CheckDir(output);
             if(Overlap(current.Target,output)||current.Sources.Concat(s.Plan.Sources).Any(x=>Overlap(output,x.Path))||Overlap(Home,output))
-                throw new IOException("请选择与来源和备份目录相互独立的文件夹");
+                throw new IOException(L10n.T("请选择与来源和备份目录相互独立的文件夹","Please select a folder separate from all source and backup directories"));
         }
         using var targetPin=output==null?null:Open(output,true);
         var chosen=selected.Select(x=>x.Name).ToHashSet(StringComparer.Ordinal);
@@ -483,14 +487,14 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                 temp.Publish(final,e.Folder);
                 done++;
             }catch(Exception ex) when(ex is not OperationCanceledException){
-                throw new IOException($"已完成 {done} 项，跳过 {skippedCount} 项。{e.Name}：{ex.Message}",ex);
+                throw new IOException(L10n.T($"已完成 {done} 项，跳过 {skippedCount} 项。{e.Name}：{ex.Message}",$"Copied {done}, skipped {skippedCount}. {e.Name}: {ex.Message}"),ex);
             }
         }
 
         return (done,skippedCount);
         void Visit(Entry e,string? to,int depth=0){
             token.ThrowIfCancellationRequested();
-            if(depth>180)throw new IOException("目录层级异常");
+            if(depth>180)throw new IOException(L10n.T("目录层级异常","Invalid directory nesting"));
             Limit(e.Name);
             if(e.Folder){
                 if(to!=null)CheckDir(Directory.CreateDirectory(to).FullName);
@@ -499,13 +503,13 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                 var file=ObjectFile(current.Target,e);
                 CheckDir(Path.GetDirectoryName(file)!);
                 using var safe=Open(file,true);
-                if(Stat(safe).Id!=e.Index)throw new IOException("历史文件身份异常："+file);
+                if(Stat(safe).Id!=e.Index)throw new IOException(L10n.T("历史文件身份异常：","Historical file identity mismatch: ")+file);
                 using var stream=File.OpenRead(file);
-                if(stream.Length!=e.Length||Transfer(stream,e.Name,to)!=e.Hash)throw new IOException("文件校验失败："+file);
+                if(stream.Length!=e.Length||Transfer(stream,e.Name,to)!=e.Hash)throw new IOException(L10n.T("文件校验失败：","File checksum verification failed: ")+file);
                 CheckOrCopyStreams(file,to,e.Streams);
                 if(to!=null){
                     using(var read=File.OpenRead(to))
-                        if(Transfer(read,e.Name,null)!=e.Hash)throw new IOException("复制后校验失败："+to);
+                        if(Transfer(read,e.Name,null)!=e.Hash)throw new IOException(L10n.T("复制后校验失败：","Post-copy verification failed: ")+to);
                     File.SetLastWriteTimeUtc(to,e.Modified);
                 }
             }

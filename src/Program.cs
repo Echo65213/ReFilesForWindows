@@ -12,6 +12,7 @@ using System.Windows;
 using Forms=System.Windows.Forms;
 using Microsoft.Win32;
 using static TimeBackup.Storage;
+using static TimeBackup.L10n;
 
 namespace TimeBackup;
 
@@ -23,7 +24,7 @@ sealed class Program : Application
     public string? ActiveTask {get;private set;}
     public bool IsScheduledBackup {get;private set;}
     public double? ProgressPercent {get;private set;}
-    public string Message="请先在设置中添加来源和备份位置";
+    public string Message="";
     public event Action? Changed;
     MainWindow? window;
     Forms.NotifyIcon? tray;
@@ -33,6 +34,7 @@ sealed class Program : Application
     DateTime due;
     bool exiting;
     int failures;
+    string idleStatusKey="unconfigured";
     static string Settings=>Path.Combine(Home,"settings-v3.json");
     static string PauseFile=>Path.Combine(Home,"paused-v3");
     static readonly Regex PercentRegex=new(@"^(\d+(?:\.\d+)?)%",RegexOptions.Compiled);
@@ -72,43 +74,64 @@ sealed class Program : Application
         instanceGate.Dispose();
         instanceGate=null;
     }
+    void SetIdleStatus(string key)
+    {
+        idleStatusKey=key;
+        Message=key switch{
+            "loaded"=>T("已加载计划","Plan loaded"),
+            "saved"=>T("设置已保存","Settings saved"),
+            _=>T("请先在设置中添加来源和备份位置","Open Settings to add source folders and a backup location")
+        };
+    }
+    void OnLanguageChanged()
+    {
+        if(!Busy&&idleStatusKey.Length>0)SetIdleStatus(idleStatusKey);
+        Changed?.Invoke();
+    }
     void Start(bool background)
     {
+        L10n.Load(Home);
+        SetIdleStatus("unconfigured");
+        L10n.LanguageChanged+=OnLanguageChanged;
         var menu=new Forms.ContextMenuStrip();
-        menu.Items.Add("打开 ReFilesForWindows",null,(_,_)=>ShowWindow());
-        var backupItem=menu.Items.Add("立即备份",null,(_,_)=>Backup());
-        menu.Items.Add("异常日志",null,(_,_)=>{ShowWindow();window?.ShowLogs();});
-        var pauseItem=menu.Items.Add("暂停 / 继续",null,(_,_)=>TogglePause());
-        var settingsItem=menu.Items.Add("设置",null,(_,_)=>{ShowWindow();window?.Edit();});
-        menu.Items.Add("退出",null,(_,_)=>{
-            if(Busy&&MessageBox.Show("正在执行任务，取消任务并退出？","ReFilesForWindows",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+        var openItem=menu.Items.Add("",null,(_,_)=>ShowWindow());
+        var backupItem=menu.Items.Add("",null,(_,_)=>Backup());
+        var logsItem=menu.Items.Add("",null,(_,_)=>{ShowWindow();window?.ShowLogs();});
+        var pauseItem=menu.Items.Add("",null,(_,_)=>TogglePause());
+        var settingsItem=menu.Items.Add("",null,(_,_)=>{ShowWindow();window?.Edit();});
+        var exitItem=menu.Items.Add("",null,(_,_)=>{
+            if(Busy&&MessageBox.Show(T("正在执行任务，取消任务并退出？","A task is currently running. Cancel it and exit?"),"ReFilesForWindows",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
             exiting=true;
             if(Busy)cancel!.Cancel();else Shutdown();
         });
         menu.Opening+=(_,_)=>{
+            openItem.Text=T("打开 ReFilesForWindows","Open ReFilesForWindows");
             backupItem.Enabled=!Busy&&!Paused&&Plan!=null;
-            backupItem.Text=Busy?$"正在执行{ActiveTask??"任务"}…":"立即备份";
-            pauseItem.Text=Paused?"继续任务":"暂停任务";
+            backupItem.Text=Busy?T($"正在执行{ActiveTask??"任务"}…",$"Running {ActiveTask??"task"}…"):T("立即备份","Back Up Now");
+            logsItem.Text=T("异常日志","Logs & Issues");
+            pauseItem.Text=Paused?T("继续任务","Resume"):T("暂停任务","Pause");
+            settingsItem.Text=T("设置","Settings");
             settingsItem.Enabled=!Busy;
+            exitItem.Text=T("退出","Exit");
         };
         System.Drawing.Icon trayIcon;
         using(var iconStream=GetResourceStream(new Uri("ReFilesForWindows.ico",UriKind.Relative)).Stream)
             trayIcon=new System.Drawing.Icon(iconStream,Forms.SystemInformation.SmallIconSize);
         tray=new Forms.NotifyIcon{Icon=trayIcon,Text="ReFilesForWindows",ContextMenuStrip=menu,Visible=true};
         tray.DoubleClick+=(_,_)=>ShowWindow();
-        Exit+=(_,_)=>{alarm.Stop();tray.Visible=false;tray.Dispose();trayIcon.Dispose();menu.Dispose();};
+        Exit+=(_,_)=>{L10n.LanguageChanged-=OnLanguageChanged;alarm.Stop();tray.Visible=false;tray.Dispose();trayIcon.Dispose();menu.Dispose();};
         alarm.Tick+=(_,_)=>{alarm.Stop();if(!Busy&&!Paused)Backup(scheduled:true);};
         try{
             Paused=File.Exists(PauseFile);
             if(File.Exists(Settings)){
                 Plan=Read<Plan>(Settings);
                 if(Plan.QuotaBytes<0||Plan.Sources.Length==0||Plan.Minutes is not (0 or 15 or 30 or 60 or 1440)||Plan.Hour is <0 or >23)
-                    throw new IOException("配置格式不正确");
+                    throw new IOException(T("配置格式不正确","Invalid settings format"));
                 if(Plan.Login)TrySyncStartup(true);
-                Message="已加载计划";
+                SetIdleStatus("loaded");
                 Schedule();
             }
-        }catch(Exception e){Plan=null;Message="配置未加载："+e.Message;background=false;}
+        }catch(Exception e){Plan=null;idleStatusKey="";Message=T("配置未加载：","Failed to load settings: ")+e.Message;background=false;}
         if(!background)ShowWindow();
     }
     static void SyncStartup(bool enabled)
@@ -157,10 +180,10 @@ sealed class Program : Application
         Directory.CreateDirectory(Home);
         Save(Settings,p);
         Plan=p; failures=0;
-        Message="设置已保存";
+        SetIdleStatus("saved");
         Schedule();
         try{SyncStartup(p.Login);}
-        catch(Exception ex){Message+="，登录自启设置失败："+ex.Message;}
+        catch(Exception ex){idleStatusKey="";Message+=T("，登录自启设置失败：",". Failed to update startup entry: ")+ex.Message;}
     }
     public void TogglePause()
     {
@@ -172,7 +195,12 @@ sealed class Program : Application
             Changed?.Invoke();
         }catch(Exception ex){MessageBox.Show(ex.Message);}
     }
-    public string Mode=>Paused?(Busy?$"已暂停（{ActiveTask??"任务"}）":"已暂停"):Busy?$"正在执行{ActiveTask??"任务"}…":Plan==null?"未配置":Plan.Minutes==0?"手动备份":"下次备份 "+due.ToString("MM/dd HH:mm");
+    public string Mode=>Paused
+        ?(Busy?T($"已暂停（{ActiveTask??"任务"}）",$"Paused ({ActiveTask??"task"})"):T("已暂停","Paused"))
+        :Busy?T($"正在执行{ActiveTask??"任务"}…",$"Running {ActiveTask??"task"}…")
+        :Plan==null?T("未配置","Not configured")
+        :Plan.Minutes==0?T("手动备份","Manual only")
+        :T("下次备份 ","Next backup ")+due.ToString("MM/dd HH:mm");
     void Schedule(bool preserve=false)
     {
         alarm.Stop();
@@ -185,21 +213,21 @@ sealed class Program : Application
         alarm.Interval=due-now;
         alarm.Start();
     }
-    public void Cancel(){cancel?.Cancel();Message="正在取消…";Changed?.Invoke();}
+    public void Cancel(){cancel?.Cancel();idleStatusKey="";Message=T("正在取消…","Cancelling…");Changed?.Invoke();}
     static void TryRecordRun(RunRecord record)
     {
         try{RecordRun(record);}catch{}
     }
-    static string FormatWritten(long bytes)=>bytes<1048576?$"{bytes/1024d:N1} KB":bytes<1073741824?$"{bytes/1048576d:N2} MB":$"{bytes/1073741824d:N2} GB";
-    static string FormatDuration(TimeSpan d)=>d.TotalSeconds<1?"<1 秒":d.TotalMinutes<1?$"{(int)Math.Round(d.TotalSeconds)} 秒":$"{(int)d.TotalMinutes} 分 {d.Seconds} 秒";
 
     static string BuildRunLogNote(Snapshot s,Engine engine)
     {
         if(engine.CacheWarning!=null)return engine.CacheWarning;
-        var parts=new List<string>{s.Partial?s.StatusText:(s.UsedVss?"完整备份成功（VSS）":"完整备份成功")};
+        var parts=new List<string>{
+            s.Partial?s.StatusText:(s.UsedVss?T("完整备份成功（VSS）","Full backup succeeded (VSS)"):T("完整备份成功","Full backup succeeded"))
+        };
         if(s.Partial&&s.UsedVss)parts.Add("VSS");
-        if(engine.ResumedBytes>0)parts.Add($"续传复用 {engine.ResumedBytes/1048576d:N1} MiB");
-        if(engine.RemovedSnapshots>0)parts.Add($"清理 {engine.RemovedSnapshots} 个旧时间点");
+        if(engine.ResumedBytes>0)parts.Add(T($"续传复用 {engine.ResumedBytes/1048576d:N1} MiB",$"Resumed {engine.ResumedBytes/1048576d:N1} MiB"));
+        if(engine.RemovedSnapshots>0)parts.Add(T($"清理 {engine.RemovedSnapshots} 个旧时间点",$"Pruned {engine.RemovedSnapshots} old snapshots"));
         return string.Join(" · ",parts);
     }
 
@@ -207,12 +235,16 @@ sealed class Program : Application
     {
         if(Busy){
             if(!scheduled&&window!=null)
-                MessageBox.Show(window,$"当前正在执行{ActiveTask??"备份任务"}，请等待完成后再手动备份。","任务正在进行中",MessageBoxButton.OK,MessageBoxImage.Information);
+                MessageBox.Show(window,
+                    T($"当前正在执行{ActiveTask??"备份任务"}，请等待完成后再手动备份。",$"A task ({ActiveTask??"backup"}) is already running. Wait for it to finish before starting a manual backup."),
+                    T("任务正在进行中","Task in Progress"),MessageBoxButton.OK,MessageBoxImage.Information);
             return;
         }
         if(Paused){
             if(!scheduled&&window!=null)
-                MessageBox.Show(window,"当前已暂停任务，请先点击「继续」后再执行备份。","任务已暂停",MessageBoxButton.OK,MessageBoxImage.Information);
+                MessageBox.Show(window,
+                    T("当前已暂停任务，请先点击「继续」后再执行备份。","Backups are paused. Click Resume before running a backup."),
+                    T("任务已暂停","Paused"),MessageBoxButton.OK,MessageBoxImage.Information);
             return;
         }
         if(Plan==null){ShowWindow();window?.Edit();return;}
@@ -227,49 +259,64 @@ sealed class Program : Application
                 TryRecordRun(new RunRecord(s.Start,s.End,plan.Target,s.Partial?"Partial":"Success",s.Id,
                     s.Scanned,s.Copied,s.Linked,s.Carried,s.Skipped,s.Written,s.UsedVss,logNote));
                 return engine.CacheWarning??(s.Partial
-                    ?$"部分文件未更新 · 新增 {s.Copied:N0} · 复用 {s.Linked:N0} · 沿用历史 {s.Carried:N0} · 未能备份 {s.Skipped:N0} · 写入 {FormatWritten(s.Written)}"
-                    :$"备份完成 · 新增 {s.Copied:N0} · 复用 {s.Linked:N0} · 写入 {FormatWritten(s.Written)} · 耗时 {FormatDuration(s.End-s.Start)}"+(engine.RemovedSnapshots>0?$" · 清理 {engine.RemovedSnapshots} 个时间点":""));
+                    ?T(
+                        $"部分文件未更新 · 新增 {s.Copied:N0} · 复用 {s.Linked:N0} · 沿用历史 {s.Carried:N0} · 未能备份 {s.Skipped:N0} · 写入 {FormatWritten(s.Written)}",
+                        $"Partial backup · New {s.Copied:N0} · Reused {s.Linked:N0} · Kept {s.Carried:N0} · Skipped {s.Skipped:N0} · Written {FormatWritten(s.Written)}")
+                    :T(
+                        $"备份完成 · 新增 {s.Copied:N0} · 复用 {s.Linked:N0} · 写入 {FormatWritten(s.Written)} · 耗时 {FormatDuration(s.End-s.Start)}"+(engine.RemovedSnapshots>0?$" · 清理 {engine.RemovedSnapshots} 个时间点":""),
+                        $"Backup done · New {s.Copied:N0} · Reused {s.Linked:N0} · Written {FormatWritten(s.Written)} · {FormatDuration(s.End-s.Start)}"+(engine.RemovedSnapshots>0?$" · Pruned {engine.RemovedSnapshots}":"")));
             }catch(Exception ex) when(ex is not OperationCanceledException){
                 TryRecordRun(new RunRecord(runStart,DateTime.UtcNow,plan.Target,"Failed","",0,0,0,0,0,0,plan.UseVss,ex.Message));
                 throw;
             }
-        },taskName:scheduled?"定时备份":"手动备份",backup:true,scheduled:scheduled,notifyBackup:!scheduled,onBackupDone:(engine,msg)=>{
+        },taskName:scheduled?T("定时备份","Scheduled backup"):T("手动备份","Manual backup"),backup:true,scheduled:scheduled,notifyBackup:!scheduled,onBackupDone:(engine,msg)=>{
             if(produced is not Snapshot s)return;
             if(!s.Partial){
                 if(scheduled)return;
                 if(engine.CacheWarning!=null){
-                    if(window!=null)MessageBox.Show(window,msg,"备份完成，清理未完成",MessageBoxButton.OK,MessageBoxImage.Warning);
-                    else tray?.ShowBalloonTip(5000,"备份完成，清理未完成",msg,Forms.ToolTipIcon.Warning);
+                    string warnTitle=T("备份完成，清理未完成","Backup Finished (Cleanup Pending)");
+                    if(window!=null)MessageBox.Show(window,msg,warnTitle,MessageBoxButton.OK,MessageBoxImage.Warning);
+                    else tray?.ShowBalloonTip(5000,warnTitle,msg,Forms.ToolTipIcon.Warning);
                 }else if(window!=null){
                     window.ShowToast(msg);
                 }else{
-                    tray?.ShowBalloonTip(4000,"备份完成",msg,Forms.ToolTipIcon.Info);
+                    tray?.ShowBalloonTip(4000,T("备份完成","Backup Complete"),msg,Forms.ToolTipIcon.Info);
                 }
                 return;
             }
-            var detail=
+            var detail=T(
                 $"本次扫描：{s.Scanned:N0} 个文件\n"+
                 $"新增备份：{s.Copied:N0} 个 · 增量复用：{s.Linked:N0} 个\n"+
                 $"沿用历史版本：{s.Carried:N0} 个 · 未能备份：{s.Skipped:N0} 个\n"+
                 $"本次写入：{FormatWritten(s.Written)} · 备份耗时：{FormatDuration(s.End-s.Start)}"+
-                (engine.CacheWarning!=null?$"\n\n{engine.CacheWarning}":"");
+                (engine.CacheWarning!=null?$"\n\n{engine.CacheWarning}":""),
+                $"Scanned: {s.Scanned:N0} files\n"+
+                $"New: {s.Copied:N0} · Reused: {s.Linked:N0}\n"+
+                $"Kept previous: {s.Carried:N0} · Skipped: {s.Skipped:N0}\n"+
+                $"Written: {FormatWritten(s.Written)} · Duration: {FormatDuration(s.End-s.Start)}"+
+                (engine.CacheWarning!=null?$"\n\n{engine.CacheWarning}":""));
+            string partialTitle=T("备份完成，部分文件未更新","Backup Completed with Skipped Files");
             if(!scheduled&&window!=null){
-                var ask=MessageBox.Show(window,detail+"\n\n是否立即查看异常详情？","备份完成，部分文件未更新",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.Yes);
+                var ask=MessageBox.Show(window,detail+T("\n\n是否立即查看异常详情？","\n\nOpen issue details now?"),partialTitle,MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.Yes);
                 if(ask==MessageBoxResult.Yes)window.ShowLogs(s.Id);
             }else{
-                tray?.ShowBalloonTip(5000,"备份完成，部分文件未更新",$"沿用历史 {s.Carried} 个，未能备份 {s.Skipped} 个，请打开异常日志查看详情。",Forms.ToolTipIcon.Warning);
+                tray?.ShowBalloonTip(5000,partialTitle,
+                    T($"沿用历史 {s.Carried} 个，未能备份 {s.Skipped} 个，请打开异常日志查看详情。",$"Kept previous: {s.Carried}, skipped: {s.Skipped}. Open Logs & Issues for details."),
+                    Forms.ToolTipIcon.Warning);
             }
         });
     }
-    public async void Execute(Func<Engine,string> job,string taskName="任务",bool backup=false,bool scheduled=false,string? copyDestination=null,bool notifyBackup=false,Action<Engine,string>? onBackupDone=null)
+    public async void Execute(Func<Engine,string> job,string? taskName=null,bool backup=false,bool scheduled=false,string? copyDestination=null,bool notifyBackup=false,Action<Engine,string>? onBackupDone=null)
     {
         if(Busy||Paused)return;
+        string activeName=taskName??T("任务","task");
         alarm.Stop();
         cancel=new();
-        ActiveTask=taskName;
+        ActiveTask=activeName;
         IsScheduledBackup=backup&&scheduled;
         ProgressPercent=null;
-        Message=$"正在准备{taskName}…";
+        idleStatusKey="";
+        Message=T($"正在准备{activeName}…",$"Preparing {activeName}…");
         Changed?.Invoke();
         var progress=new Progress<string>(name=>{
             if(!Busy)return;
@@ -285,13 +332,13 @@ sealed class Program : Application
             Message=await Task.Run(()=>job(engine));
             succeeded=true;
             if(backup)failures=0;
-            if(copyDestination!=null)summary=$"{Message}\n\n目标文件夹：\n{copyDestination}";
+            if(copyDestination!=null)summary=T($"{Message}\n\n目标文件夹：\n{copyDestination}",$"{Message}\n\nDestination folder:\n{copyDestination}");
             else if(notifyBackup&&onBackupDone==null)summary=Message;
-        }catch(OperationCanceledException){Message="已取消，完整快照不受影响，大文件断点保留供重试";}
+        }catch(OperationCanceledException){Message=T("已取消，完整快照不受影响，大文件断点保留供重试","Cancelled. Existing snapshots are intact and large-file checkpoints are preserved.");}
         catch(Exception ex){
             if(backup)failures++;
-            Message="任务失败："+ex.Message;
-            if(window==null)tray?.ShowBalloonTip(5000,"ReFilesForWindows","任务失败，请打开程序查看详情。",Forms.ToolTipIcon.Warning);
+            Message=T("任务失败：","Task failed: ")+ex.Message;
+            if(window==null)tray?.ShowBalloonTip(5000,"ReFilesForWindows",T("任务失败，请打开程序查看详情。","Task failed. Open ReFilesForWindows for details."),Forms.ToolTipIcon.Warning);
             else if(!exiting)MessageBox.Show(window,Message,"ReFilesForWindows",MessageBoxButton.OK,MessageBoxImage.Warning);
         }finally{
             cancel.Dispose();cancel=null;
@@ -305,7 +352,7 @@ sealed class Program : Application
             if(onBackupDone!=null){onBackupDone(engine,Message);return;}
             if(summary!=null){
                 bool warning=notifyBackup&&engine.CacheWarning!=null;
-                string title=notifyBackup?(warning?"备份完成，清理未完成":"备份完成"):"复制完成";
+                string title=notifyBackup?(warning?T("备份完成，清理未完成","Backup Finished (Cleanup Pending)"):T("备份完成","Backup Complete")):T("复制完成","Copy Complete");
                 if(window!=null)MessageBox.Show(window,summary,title,MessageBoxButton.OK,warning?MessageBoxImage.Warning:MessageBoxImage.Information);
                 else tray?.ShowBalloonTip(5000,title,Message,warning?Forms.ToolTipIcon.Warning:Forms.ToolTipIcon.Info);
             }

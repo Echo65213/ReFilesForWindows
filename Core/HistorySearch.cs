@@ -50,10 +50,10 @@ internal sealed partial class DirectoryIndex
                 var parent=Text(rows,2);
                 var parts=new Stack<string>();
                 while(parent!="root"){
-                    if(parts.Count>180)throw new IOException("目录层级异常");
+                    if(parts.Count>180)throw new IOException(L10n.T("目录层级异常","Invalid directory nesting"));
                     while(!folders.ContainsKey(parent)){
                         ct.ThrowIfCancellationRequested();
-                        if(!Row(dirs))throw new IOException("备份索引缺少父目录");
+                        if(!Row(dirs))throw new IOException(L10n.T("备份索引缺少父目录","Parent folder missing from backup index"));
                         var folder=Parse<Entry>(Text(dirs,1));
                         folders[folder.Index]=(Text(dirs),Name(folder.Name));
                     }
