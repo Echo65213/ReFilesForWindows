@@ -67,7 +67,7 @@ jobs:
             ""
             "### 本版本亮点 / What's New in $tag"
             ""
-            "- **新增「从备份盘恢复…」入口（仅恢复模式）/ Added \"Restore from Backup Drive…\" (restore-only mode)** — 重装系统或更换电脑后，无需先配置备份来源即可直接选中已有备份盘打开仓库，完整浏览历史文件夹、时间轴与全局搜索并校验取回文件；仅恢复模式下自动禁用写入备份、定时调度与配额清理，防止误改旧备份盘，后续在设置中添加来源即可无缝继续备份。After reinstalling Windows or switching PCs, open an existing backup drive directly from the main screen or Settings without adding source folders first; backups, schedules, and quota pruning stay disabled until you add sources in Settings."
+            "- **新增「从备份盘恢复…」入口（仅恢复模式）/ Added 'Restore from Backup Drive…' (restore-only mode)** — 重装系统或更换电脑后，无需先配置备份来源即可直接选中已有备份盘打开仓库，完整浏览历史文件夹、时间轴与全局搜索并校验取回文件；仅恢复模式下自动禁用写入备份、定时调度与配额清理，防止误改旧备份盘，后续在设置中添加来源即可无缝继续备份。After reinstalling Windows or switching PCs, open an existing backup drive directly from the main screen or Settings without adding source folders first; backups, schedules, and quota pruning stay disabled until you add sources in Settings."
             ""
             "### SHA-256 校验值"
             ""
