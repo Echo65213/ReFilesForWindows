@@ -14,6 +14,7 @@ partial class LogWindow : Window
     readonly Program app;
     string? focusSnapshotId;
     RunRecord[] allRuns=[];
+    Dictionary<string,Snapshot> snapshotMap=[];
     int loadSeq;
 
     internal LogWindow(Program owner,string? snapshotId=null)
@@ -21,7 +22,8 @@ partial class LogWindow : Window
         app=owner;
         focusSnapshotId=snapshotId;
         InitializeComponent();
-        Loaded+=(_,_)=>LoadRunsAsync();
+        Loaded+=(_,_)=>{app.Changed+=UpdateVerifyState;LoadRunsAsync();};
+        Closed+=(_,_)=>app.Changed-=UpdateVerifyState;
     }
 
     public void FocusSnapshot(string? snapshotId)
@@ -46,15 +48,15 @@ partial class LogWindow : Window
         IssuesGrid.ItemsSource=null;
         DetailBox.Text="";
 
-        var (runs,repoWarning)=await Task.Run(()=>{
+        var (runs,map,repoWarning)=await Task.Run(()=>{
             var local=LoadRuns(plan?.Target);
             var merged=new List<RunRecord>();
-            var seen=new HashSet<string>(StringComparer.Ordinal);
+            var snapDict=new Dictionary<string,Snapshot>(StringComparer.Ordinal);
             string? warning=null;
             if(plan!=null){
                 try{
                     foreach(var s in History(plan).Take(200)){
-                        seen.Add(s.Id);
+                        snapDict[s.Id]=s;
                         var localMatch=local.FirstOrDefault(r=>r.SnapshotId==s.Id);
                         var msg=localMatch?.Message??(s.Partial?s.StatusText:(s.UsedVss?"完整备份成功（VSS）":"完整备份成功"));
                         merged.Add(new RunRecord(s.Start,s.End,plan.Target,s.Partial?"Partial":"Success",s.Id,
@@ -65,15 +67,16 @@ partial class LogWindow : Window
                 }
             }
             foreach(var r in local){
-                if(r.SnapshotId.Length>0&&seen.Contains(r.SnapshotId))continue;
+                if(r.SnapshotId.Length>0&&snapDict.ContainsKey(r.SnapshotId))continue;
                 merged.Add(r);
             }
             merged.Sort((a,b)=>b.Start.CompareTo(a.Start));
-            return (merged.ToArray(),warning);
+            return (merged.ToArray(),snapDict,warning);
         });
 
         if(seq!=loadSeq)return;
         if(repoWarning!=null)RepoSummary.Text=repoWarning;
+        snapshotMap=map;
         allRuns=runs;
         ApplyFilter();
     }
@@ -98,8 +101,22 @@ partial class LogWindow : Window
         Runs.ScrollIntoView(target);
     }
 
+    void UpdateVerifyState()
+    {
+        VerifyRunButton.IsEnabled=!app.Busy&&!app.Paused&&app.Plan!=null&&Runs.SelectedItem is RunRecord r&&r.Status!="Failed"&&snapshotMap.ContainsKey(r.SnapshotId);
+    }
+    void VerifyRunClick(object sender,RoutedEventArgs e)
+    {
+        if(app.Plan is not Plan plan||Runs.SelectedItem is not RunRecord r||!snapshotMap.TryGetValue(r.SnapshotId,out var s))return;
+        app.Execute(engine=>{
+            var items=Engine.Entries(Root(plan,s.Id),Engine.Top(s)).ToArray();
+            engine.Export(plan,s,[],items,null);
+            return $"时间点 {s.Label} 完整性检查通过";
+        },taskName:"完整性检查");
+    }
     async void RunSelected(object sender,SelectionChangedEventArgs e)
     {
+        UpdateVerifyState();
         if(Runs.SelectedItem is not RunRecord run){
             IssuesGrid.ItemsSource=null;
             IssueEmpty.Text="请选择上方一条任务记录";

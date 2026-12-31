@@ -1,4 +1,4 @@
-param([switch]$Test)
+﻿param([switch]$Test)
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
 try {
@@ -15,6 +15,6 @@ try {
     }
     & $dotnet publish src/TimeBackup.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:EnableSingleFileAnalyzer=false -p:DebugType=None -p:DebugSymbols=false -p:UseSharedCompilation=false -o artifacts/v0.3
     if ($LASTEXITCODE) { throw 'Publish failed' }
-    Copy-Item -LiteralPath artifacts/v0.3/ReFilesForWindowns.exe -Destination artifacts/ReFilesForWindowns.exe -Force
-    Get-Item artifacts/v0.3/ReFilesForWindowns.exe | Select-Object FullName,Length
+    Copy-Item -LiteralPath artifacts/v0.3/ReFilesForWindows.exe -Destination artifacts/ReFilesForWindows.exe -Force
+    Get-Item artifacts/v0.3/ReFilesForWindows.exe | Select-Object FullName,Length
 } finally { Pop-Location }

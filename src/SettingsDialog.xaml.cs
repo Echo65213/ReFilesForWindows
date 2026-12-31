@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using Microsoft.Win32;
 namespace TimeBackup;
 partial class SettingsDialog : Window
@@ -26,15 +27,46 @@ partial class SettingsDialog : Window
         if(p!=null){
             Quota.Text=(p.QuotaBytes/1073741824m).ToString("0.########");
             Target.Text=p.Target;
+            Excludes.Text=p.Excludes is {Length:>0}?string.Join("; ",p.Excludes):"";
             foreach(var s in p.Sources)Paths.Items.Add(s.Path);
         }
         UpdateSourceState();
+        UpdateVssBanner();
     }
     void UpdateSourceState()
     {
         SourceCount.Text=$"已添加 {Paths.Items.Count} 个";
         EmptyPathsHint.Visibility=Paths.Items.Count==0?Visibility.Visible:Visibility.Collapsed;
         RemoveButton.IsEnabled=Paths.SelectedItems.Count>0;
+    }
+    void UpdateVssBanner()
+    {
+        if(UseVss.IsChecked!=true){VssAdminBanner.Visibility=Visibility.Collapsed;return;}
+        VssAdminBanner.Visibility=Visibility.Visible;
+        if(ShadowSet.IsElevated){
+            VssAdminBanner.Background=new SolidColorBrush(Color.FromRgb(236,253,245));
+            VssAdminBanner.BorderBrush=new SolidColorBrush(Color.FromRgb(167,243,208));
+            VssAdminText.Foreground=new SolidColorBrush(Color.FromRgb(6,95,70));
+            VssAdminText.Text="✓ 当前已以管理员身份运行，保存后即可使用 VSS 卷影快照。";
+            RestartAdminButton.Visibility=Visibility.Collapsed;
+        }else{
+            VssAdminBanner.Background=new SolidColorBrush(Color.FromRgb(255,251,235));
+            VssAdminBanner.BorderBrush=new SolidColorBrush(Color.FromRgb(253,230,138));
+            VssAdminText.Foreground=new SolidColorBrush(Color.FromRgb(146,64,14));
+            VssAdminText.Text="当前未以管理员身份运行，启用 VSS 备份将会报错。";
+            RestartAdminButton.Visibility=Visibility.Visible;
+        }
+    }
+    void VssChanged(object sender,RoutedEventArgs e)=>UpdateVssBanner();
+    void RestartAdminClick(object sender,RoutedEventArgs e)
+    {
+        if(MessageBox.Show(this,"将以管理员身份重新启动 ReFilesForWindows（如有未保存的修改请先保存）。是否继续？","以管理员身份重启",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        if(!app.RestartAsAdmin())MessageBox.Show(this,"已取消管理员权限授权。","提示",MessageBoxButton.OK,MessageBoxImage.Information);
+    }
+    void ApplyExcludePreset(object sender,RoutedEventArgs e)
+    {
+        var merged=Storage.ParseExcludes(Excludes.Text+";*.tmp;*.crdownload;*.part;Thumbs.db;desktop.ini;node_modules/;.git/");
+        Excludes.Text=string.Join("; ",merged);
     }
     void FrequencyChanged(object sender,SelectionChangedEventArgs e)=>Hour.Visibility=Freq.SelectedIndex==4?Visibility.Visible:Visibility.Collapsed;
     void PathsSelectionChanged(object sender,SelectionChangedEventArgs e)=>RemoveButton.IsEnabled=Paths.SelectedItems.Count>0;
@@ -61,7 +93,7 @@ partial class SettingsDialog : Window
     }
     void Pick(object sender,RoutedEventArgs e)
     {
-        var dialog=new OpenFolderDialog{Title="选择专用空目录，或已有的 ReFilesForWindowns 目录"};
+        var dialog=new OpenFolderDialog{Title="选择专用空目录，或已有的 ReFilesForWindows 目录"};
         if(dialog.ShowDialog(this)==true)Target.Text=dialog.FolderName;
     }
     void OpenProject(object sender,System.Windows.Navigation.RequestNavigateEventArgs e)
@@ -83,7 +115,21 @@ partial class SettingsDialog : Window
             long quota=(long)(gib*1073741824m);
             if(quota>0&&(quota!=app.Plan?.QuotaBytes||Target.Text!=app.Plan?.Target)&&
                 MessageBox.Show(this,$"上限为 {gib} GiB。下次备份成功后，超限时将永久删除最早的时间点和不再使用的文件。是否启用？","确认自动清理",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-            var p=Storage.Configure(Target.Text.Trim(),Paths.Items.Cast<string>(),intervals[Freq.SelectedIndex],Hour.SelectedIndex,Login.IsChecked==true) with {Speed=Speed.SelectedIndex,QuotaBytes=quota,UseVss=UseVss.IsChecked==true};
+            var excludes=Storage.ParseExcludes(Excludes.Text);
+            var p=Storage.Configure(Target.Text.Trim(),Paths.Items.Cast<string>(),intervals[Freq.SelectedIndex],Hour.SelectedIndex,Login.IsChecked==true) with {
+                Speed=Speed.SelectedIndex,
+                QuotaBytes=quota,
+                UseVss=UseVss.IsChecked==true,
+                Excludes=excludes.Length==0?null:excludes
+            };
+            if(app.Plan!=null&&string.Equals(app.Plan.Target,p.Target,StringComparison.OrdinalIgnoreCase)){
+                var removed=app.Plan.Sources.Where(old=>!p.Sources.Any(cur=>cur.Identity==old.Identity||string.Equals(cur.Path,old.Path,StringComparison.OrdinalIgnoreCase))).ToArray();
+                if(removed.Length>0){
+                    var names=string.Join("\n",removed.Select(x=>$"• {x.Alias}（{x.Path}）"));
+                    var tip=$"以下文件夹将停止后续备份：\n{names}\n\n此前时间点中已保存的历史备份仍会保留，可随时按时间轴或全局搜索取回；下次备份后的新时间点将不再包含这些目录。\n\n确认保存设置吗？";
+                    if(MessageBox.Show(this,tip,"确认移出备份来源",MessageBoxButton.YesNo,MessageBoxImage.Information,MessageBoxResult.Yes)!=MessageBoxResult.Yes)return;
+                }
+            }
             app.Apply(p);
             DialogResult=true;
         }catch(Exception ex){MessageBox.Show(this,ex.Message,"无法保存设置");}

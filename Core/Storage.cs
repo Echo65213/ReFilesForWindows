@@ -6,15 +6,18 @@ using Microsoft.Win32.SafeHandles;
 namespace TimeBackup;
 
 public record Source(string Path,string Alias,string Identity);
-public record Plan(string Target,string Identity,Source[] Sources,int Minutes=60,int Hour=20,bool Login=false,int Speed=0,long QuotaBytes=0,bool UseVss=false);
+public record Plan(string Target,string Identity,Source[] Sources,int Minutes=60,int Hour=20,bool Login=false,int Speed=0,long QuotaBytes=0,bool UseVss=false,string[]? Excludes=null);
 public record Snapshot(string Id,DateTime Start,DateTime End,Plan Plan,long Copied,long Linked,long Written,string RootHash,long First=1,string BaseId="",string BaseHash="",long BaseBytes=0,long Carried=0,long Skipped=0,string IssuesHash="",bool UsedVss=false)
 {
+    const string EmptyChangesHash="E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855";
     [System.Text.Json.Serialization.JsonIgnore]
     public string Label=>Start.ToLocalTime().ToString("MM/dd   HH:mm:ss.fff");
     [System.Text.Json.Serialization.JsonIgnore]
     public long IssueCount=>Carried+Skipped;
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Partial=>IssueCount>0;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasChanges=>Copied>0||Partial||!string.Equals(RootHash,EmptyChangesHash,StringComparison.OrdinalIgnoreCase);
     [System.Text.Json.Serialization.JsonIgnore]
     public long Scanned=>Copied+Linked+Carried+Skipped;
     [System.Text.Json.Serialization.JsonIgnore]
@@ -141,6 +144,28 @@ public static class Storage
         if(GetFinalPathNameByHandleW(h,b,(uint)b.Capacity,0)==0||!string.Equals(b.ToString(),@"\\?\"+current,StringComparison.OrdinalIgnoreCase))
             throw new IOException("请使用真实完整路径："+current);
         return current;
+    }
+    public static string[] ParseExcludes(string? raw)
+    {
+        if(string.IsNullOrWhiteSpace(raw))return [];
+        return raw.Split([';',',','\r','\n','；','，'],StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+    public static bool IsExcluded(string name,bool isDirectory,string[]? excludes)
+    {
+        if(excludes==null||excludes.Length==0)return false;
+        foreach(var raw in excludes){
+            if(string.IsNullOrWhiteSpace(raw))continue;
+            var pat=raw.Trim();
+            bool dirOnly=pat.EndsWith('/')||pat.EndsWith('\\');
+            if(dirOnly){
+                if(!isDirectory)continue;
+                pat=pat.TrimEnd('/','\\');
+                if(pat.Length==0)continue;
+            }
+            if(System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(pat,name,ignoreCase:true))return true;
+        }
+        return false;
     }
     public static bool Overlap(string a,string b)=>(a+"\\").StartsWith(b+"\\",StringComparison.OrdinalIgnoreCase)||(b+"\\").StartsWith(a+"\\",StringComparison.OrdinalIgnoreCase);
     public static readonly string Home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TimeBackup");

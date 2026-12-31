@@ -1,5 +1,5 @@
 <Window x:Class="TimeBackup.HelpWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="使用帮助" Icon="ReFilesForWindowns.ico"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="使用帮助" Icon="ReFilesForWindows.ico"
  Width="680" Height="530" MinWidth="420" MinHeight="320" WindowStartupLocation="CenterOwner"
  ShowInTaskbar="False" Background="#F3F6FA" FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="#1B2635" PreviewKeyDown="HelpKey">
  <Window.Resources>
@@ -30,10 +30,10 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
      <StackPanel Margin="20,16,20,20">
       <TextBlock FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Text="把重要文件夹备份到另一块磁盘"/>
-      <TextBlock Style="{StaticResource Heading}" Text="1   添加备份来源"/>
-      <TextBlock Style="{StaticResource Body}" Text="在主窗口点击「设置」，在左侧「备份来源」面板点击「＋ 添加文件夹」，选择文档、照片等本地 NTFS 文件夹。可以一次添加多个来源（支持多选移除或按 Delete 删除），注意各来源之间不要互相包含。"/>
+      <TextBlock Style="{StaticResource Heading}" Text="1   添加或移出备份来源"/>
+      <TextBlock Style="{StaticResource Body}" Text="在主窗口点击「设置」，在左侧「备份来源」面板点击「＋ 添加文件夹」，选择文档、照片等本地 NTFS 文件夹。可以一次添加多个来源（支持多选移除或按 Delete 删除），注意各来源之间不要互相包含。移出某个文件夹只会停止后续备份，此前时间点里的历史备份仍会保留；在主窗口浏览旧时间点时，已移出的目录会排在左侧列表最下方并标记「已停备」，也可以勾选「隐藏已停备」将其隐藏。"/>
       <TextBlock Style="{StaticResource Heading}" Text="2   选择备份位置与计划"/>
-      <TextBlock Style="{StaticResource Body}" Text="在设置右侧「备份位置与计划」中，在另一块物理磁盘上新建专用的 NTFS 空文件夹（例如 E:\ReFiles）作为目标位置，并按需设置备份频率、性能模式、空间上限和可选 VSS。备份位置和来源不能互相包含。"/>
+      <TextBlock Style="{StaticResource Body}" Text="在设置右侧「备份位置与计划」中，在另一块物理磁盘上新建专用的 NTFS 空文件夹（例如 E:\ReFiles）作为目标位置，并按需设置备份频率、性能模式、空间上限、排除规则（可点「常用预设」跳过临时下载与编译缓存）和可选 VSS。备份位置和来源不能互相包含。"/>
       <TextBlock Style="{StaticResource Heading}" Text="3   保存并试一次"/>
       <TextBlock Style="{StaticResource Body}" Text="选择备份频率，点击「保存设置」和「立即备份」。完成后，右侧时间轴会出现新记录。选择一个样本文件，点「复制到…」，在独立目录打开副本核对内容。"/>
      </StackPanel>
@@ -43,8 +43,8 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
      <StackPanel Margin="20,16,20,20">
       <TextBlock FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Text="复制旧版本，保留当前文件"/>
-      <TextBlock Style="{StaticResource Heading}" Text="按时间查找"/>
-      <TextBlock Style="{StaticResource Body}" Text="比如早上保存的表格在下午被改错了。在右侧选择修改前成功备份的时间点，从左侧选择来源，打开文件所在的文件夹。误删文件也可以这样找回。"/>
+      <TextBlock Style="{StaticResource Heading}" Text="按时间查找、排序与右键复制"/>
+      <TextBlock Style="{StaticResource Body}" Text="比如早上保存的表格在下午被改错了。在右侧选择修改前成功备份的时间点（可勾选「仅看有变化」过滤无改动记录），从左侧选择来源，点击列头可按名称、修改时间或大小排序；也可以在文件上直接右键「复制到…」。误删文件也可以这样找回。"/>
       <TextBlock Style="{StaticResource Heading}" Text="返回上一级"/>
       <TextBlock Style="{StaticResource Body}" Text="点击路径里的文件夹名可以直接跳回该层。也可以点「↑ 返回上一级」、按鼠标回退侧键或 Alt + ←。文件列表获得焦点时还可以按 Backspace。"/>
       <TextBlock Style="{StaticResource Heading}" Text="复制到独立位置"/>
@@ -87,7 +87,7 @@
       <TextBlock Style="{StaticResource Heading}" Text="空间上限"/>
       <TextBlock Style="{StaticResource Body}" Text="0 表示不限。累计超限时，程序会从最早的时间点开始永久清理。若最新一份完整备份也放不下，本轮会失败并保留历史。临时写入仍需额外磁盘空间。"/>
       <TextBlock Style="{StaticResource Heading}" Text="检查完整性"/>
-      <TextBlock Style="{StaticResource Body}" Text="在时间轴选择一条记录，点击「检查完整性」。备份以明文保存，请保护好备份磁盘。备份前保存重要文档，重要数据建议另留一份独立副本。"/>
+      <TextBlock Style="{StaticResource Body}" Text="在右侧时间轴上右键任意记录选择「检查此时间点完整性」，或在「异常日志」窗口中点击「校验选中时间点」，可逐个核对索引和全部历史文件 SHA-256。备份以明文保存，请保护好备份磁盘，重要数据建议另留独立副本。"/>
       <TextBlock Style="{StaticResource Heading}" Text="文件被占用、异常日志与 VSS"/>
       <TextBlock Style="{StaticResource Body}" Text="单个文件被独占占用、权限不足或持续写入时，程序会自动短暂重试；仍无法读取时，已有历史版本的文件会沿用上次有效版本（绝不会误判为删除，也不会被配额清理误删），没有历史版本的新文件会跳过并记录。若目录无法读取、历史对象损坏或目标盘异常，整轮仍会停止以防漏备。时间轴绿点表示完整成功，橙点表示部分文件未更新，可在主窗口点击「异常日志」或「查看异常详情」查看明细（备份盘断开时仍可查看本机失败日志）。如需备份正在使用的文件，可在设置右侧开启「启用 Windows 卷影快照（VSS）」（默认关闭，需右键以管理员身份运行）。"/>
      </StackPanel>

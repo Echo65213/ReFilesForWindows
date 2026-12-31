@@ -488,3 +488,27 @@ if(!ShadowSet.IsElevated){
         Check(History(isoPlan).Count()==beforeVss,"VSS 非管理员路径明确拒绝且不产生快照");
     }
 }
+
+// Exclusion rules (wildcards, folder-only rules, locked excluded files ignored) & Snapshot.HasChanges.
+var exSrc=Dir("ExcludeSrc");
+var exRepo=Dir("ExcludeRepo");
+var exKeep=Path.Combine(exSrc,"keep.txt");
+var exTmp=Path.Combine(exSrc,"downloading.crdownload");
+var exModules=Dir(@"ExcludeSrc\node_modules");
+var exPkg=Path.Combine(exModules,"pkg.js");
+var exFileNamedModules=Path.Combine(exSrc,"node_modules_note.txt");
+File.WriteAllText(exKeep,"ok");
+File.WriteAllText(exTmp,"partial");
+File.WriteAllText(exPkg,"module");
+File.WriteAllText(exFileNamedModules,"keep-me");
+var exPlan=Configure(exRepo,[exSrc],0,20,false) with {Speed=2,Excludes=ParseExcludes("*.crdownload; node_modules/")};
+Snapshot exSnap1;
+using(var lockedTmp=File.Open(exTmp,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
+    exSnap1=Job().Backup(exPlan);
+}
+Check(!exSnap1.Partial&&exSnap1.Copied==2&&exSnap1.HasChanges&&At(exSnap1,@"ExcludeSrc\keep.txt")!=""&&At(exSnap1,@"ExcludeSrc\node_modules_note.txt")!=""&&At(exSnap1,@"ExcludeSrc\downloading.crdownload")==""&&At(exSnap1,@"ExcludeSrc\node_modules\pkg.js")=="","排除规则跳过匹配文件、目录及被锁定的排除项");
+var exSnapNoChange=Job().Backup(exPlan);
+Check(!exSnapNoChange.HasChanges&&exSnapNoChange.Copied==0&&exSnapNoChange.Linked==2,"无变化快照 HasChanges 为 false");
+File.Delete(exFileNamedModules);
+var exSnapDeleteOnly=Job().Backup(exPlan);
+Check(exSnapDeleteOnly.HasChanges&&exSnapDeleteOnly.Copied==0&&exSnapDeleteOnly.Linked==1,"仅删除文件的快照 HasChanges 为 true");

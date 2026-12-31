@@ -185,14 +185,19 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         // files could discard history even though the latest tree alone cannot fit.
         if(p.QuotaBytes>0){
             long required=0;
-            foreach(var src in p.Sources){
-                var scanDir=shadow?.Map(src.Path)??CheckDir(src.Path);
+            void PrecheckDir(string scanDir,int depth)
+            {
+                if(depth>180)throw new IOException("目录层级过深："+scanDir);
                 foreach(var item in new DirectoryInfo(scanDir).EnumerateFileSystemInfos("*",new EnumerationOptions{
-                    RecurseSubdirectories=true,AttributesToSkip=0,IgnoreInaccessible=false,MaxRecursionDepth=180})){
+                    RecurseSubdirectories=false,AttributesToSkip=0,IgnoreInaccessible=false})){
                     token.ThrowIfCancellationRequested();
-                    if(item is DirectoryInfo&&item.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                        throw new IOException("不支持链接目录："+item.FullName);
-                    if(item is FileInfo file&&!item.Attributes.HasFlag(FileAttributes.ReparsePoint)){
+                    bool isDir=item is DirectoryInfo;
+                    if(IsExcluded(item.Name,isDir,p.Excludes))continue;
+                    if(isDir){
+                        if(item.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                            throw new IOException("不支持链接目录："+item.FullName);
+                        PrecheckDir(item.FullName,depth+1);
+                    }else if(item is FileInfo file&&!item.Attributes.HasFlag(FileAttributes.ReparsePoint)){
                         try{
                             required=checked(required+file.Length);
                             CheckQuota(required,p.QuotaBytes);
@@ -200,6 +205,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                     }
                 }
             }
+            foreach(var src in p.Sources)PrecheckDir(shadow?.Map(src.Path)??CheckDir(src.Path),0);
         }
         long currentBytes=0;
         catalog.Begin(pending);
@@ -271,7 +277,9 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                 foreach(var f in items){
                     Limit(f.Name);
                     if(!visited.Add(f.Name))continue;
-                    if(f is DirectoryInfo){
+                    bool isDir=f is DirectoryInfo;
+                    if(IsExcluded(f.Name,isDir,p.Excludes))continue;
+                    if(isDir){
                         Name(f.Name);
                         if(f.Attributes.HasFlag(FileAttributes.ReparsePoint))
                             throw new IOException("不支持链接或联接目录："+Path.Combine(logicalDir,f.Name));
