@@ -89,33 +89,35 @@
      <Button x:Name="CommitInputButton" DockPanel.Dock="Right" Click="CommitInputClick" Margin="6,0,0,0" Padding="14,5" Background="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentFg}"/>
      <TextBox x:Name="RuleInput" KeyDown="RuleInputKeyDown"/>
     </DockPanel>
-    <Grid>
-     <ListBox x:Name="RulesList" SelectionMode="Extended" Background="{DynamicResource BgInput}" Foreground="{DynamicResource FgPrimary}" BorderBrush="{DynamicResource BorderControl}" BorderThickness="1" Padding="4"
-              ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SelectionChanged"
-              MouseDoubleClick="RulesDoubleClick" KeyDown="RulesKeyDown">
-      <ListBox.ItemTemplate><DataTemplate>
-       <DockPanel ToolTip="{Binding Pattern}">
-        <Border DockPanel.Dock="Right" Background="{DynamicResource BgBadge}" CornerRadius="3" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
-         <TextBlock Text="{Binding TypeBadge}" FontSize="11" Foreground="{DynamicResource FgMuted}"/>
-        </Border>
-        <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center">
-         <TextBlock.Style><Style TargetType="TextBlock">
-          <Setter Property="Text" Value="&#xE8A5;"/>
-          <Setter Property="Foreground" Value="{DynamicResource FileIconBrush}"/>
-          <Style.Triggers>
-           <DataTrigger Binding="{Binding IsDir}" Value="True">
-            <Setter Property="Text" Value="&#xE8B7;"/>
-            <Setter Property="Foreground" Value="{DynamicResource FolderIconBrush}"/>
-           </DataTrigger>
-          </Style.Triggers>
-         </Style></TextBlock.Style>
-        </TextBlock>
-        <TextBlock Text="{Binding Pattern}" FontFamily="Consolas, Segoe UI, Microsoft YaHei UI" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-       </DockPanel>
-      </DataTemplate></ListBox.ItemTemplate>
-     </ListBox>
-     <TextBlock x:Name="EmptyHint" Foreground="{DynamicResource FgHint}" FontSize="13" TextAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Margin="16"/>
-    </Grid>
+    <Border Background="{DynamicResource BgInput}" BorderBrush="{DynamicResource BorderControl}" BorderThickness="1" CornerRadius="6">
+     <Grid>
+      <ListBox x:Name="RulesList" SelectionMode="Extended" Background="Transparent" Foreground="{DynamicResource FgPrimary}" BorderThickness="0" Padding="4"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SelectionChanged"
+               MouseDoubleClick="RulesDoubleClick" KeyDown="RulesKeyDown">
+       <ListBox.ItemTemplate><DataTemplate>
+        <DockPanel ToolTip="{Binding Pattern}">
+         <Border DockPanel.Dock="Right" Background="{DynamicResource BgBadge}" CornerRadius="3" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+          <TextBlock Text="{Binding TypeBadge}" FontSize="11" Foreground="{DynamicResource FgMuted}"/>
+         </Border>
+         <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center">
+          <TextBlock.Style><Style TargetType="TextBlock">
+           <Setter Property="Text" Value="&#xE8A5;"/>
+           <Setter Property="Foreground" Value="{DynamicResource FileIconBrush}"/>
+           <Style.Triggers>
+            <DataTrigger Binding="{Binding IsDir}" Value="True">
+             <Setter Property="Text" Value="&#xE8B7;"/>
+             <Setter Property="Foreground" Value="{DynamicResource FolderIconBrush}"/>
+            </DataTrigger>
+           </Style.Triggers>
+          </Style></TextBlock.Style>
+         </TextBlock>
+         <TextBlock Text="{Binding Pattern}" FontFamily="Consolas, Segoe UI, Microsoft YaHei UI" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+        </DockPanel>
+       </DataTemplate></ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock x:Name="EmptyHint" Foreground="{DynamicResource FgHint}" FontSize="13" TextAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Margin="16"/>
+     </Grid>
+    </Border>
    </DockPanel>
   </Border>
 

@@ -47,8 +47,8 @@ partial class ExcludesDialog : Window
         CancelEditButton.Content=T("取消","Cancel");
         CancelButton.Content=T("取消","Cancel");
         OkButton.Content=T("确定","OK");
-        SyntaxHint.Text=T("* 匹配任意字符，? 匹配单个字符，末尾加 / 仅匹配文件夹。双击列表项可编辑。",
-                          "* matches any characters, ? matches one character, trailing / matches folders only. Double-click to edit.");
+        SyntaxHint.Text=T("* 匹配任意字符，? 匹配单个字符，开头或末尾加 / 仅匹配文件夹。双击列表项可编辑。",
+                          "* matches any characters, ? matches one character, leading or trailing / matches folders only. Double-click to edit.");
         UpdateEditModeUi();
     }
 

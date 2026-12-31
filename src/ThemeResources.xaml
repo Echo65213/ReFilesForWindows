@@ -2,6 +2,7 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
  <!-- Global themed CheckBox -->
  <Style TargetType="CheckBox">
+  <Setter Property="Background" Value="Transparent"/>
   <Setter Property="Foreground" Value="{DynamicResource FgPrimary}"/>
   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
   <Setter Property="VerticalContentAlignment" Value="Center"/>
@@ -128,7 +129,19 @@
   </Setter>
  </Style>
 
- <!-- Global themed DataGrid headers & rows -->
+ <!-- Global themed DataGrid & headers & rows & cells -->
+ <Style TargetType="DataGrid">
+  <Setter Property="Background" Value="{DynamicResource BgSurface}"/>
+  <Setter Property="RowBackground" Value="{DynamicResource BgSurface}"/>
+  <Setter Property="Foreground" Value="{DynamicResource FgPrimary}"/>
+  <Setter Property="BorderBrush" Value="{DynamicResource BorderControl}"/>
+  <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource DividerBrush}"/>
+ </Style>
+
+ <Style TargetType="DataGridColumnHeadersPresenter">
+  <Setter Property="Background" Value="{DynamicResource BgSubtle}"/>
+ </Style>
+
  <Style TargetType="DataGridColumnHeader">
   <Setter Property="Background" Value="{DynamicResource BgSubtle}"/>
   <Setter Property="Foreground" Value="{DynamicResource FgSecondary}"/>
@@ -139,6 +152,89 @@
   <Setter Property="Padding" Value="8,6"/>
   <Setter Property="HorizontalContentAlignment" Value="Left"/>
   <Setter Property="VerticalContentAlignment" Value="Center"/>
+ </Style>
+
+ <Style TargetType="DataGridCell">
+  <Setter Property="Background" Value="Transparent"/>
+  <Setter Property="Foreground" Value="{DynamicResource FgPrimary}"/>
+  <Setter Property="BorderThickness" Value="0"/>
+  <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="DataGridCell">
+     <Border Background="{TemplateBinding Background}" Padding="6,0">
+      <ContentPresenter VerticalAlignment="Center"/>
+     </Border>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+  <Style.Triggers>
+   <Trigger Property="IsSelected" Value="True">
+    <Setter Property="Background" Value="{DynamicResource BgSelected}"/>
+    <Setter Property="Foreground" Value="{DynamicResource FgSelected}"/>
+   </Trigger>
+  </Style.Triggers>
+ </Style>
+
+ <!-- Global themed modern rounded ProgressBar -->
+ <Style TargetType="ProgressBar">
+  <Setter Property="Background" Value="{DynamicResource ProgressTrack}"/>
+  <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+  <Setter Property="BorderThickness" Value="0"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="ProgressBar">
+     <Grid x:Name="TemplateRoot" SnapsToDevicePixels="True">
+      <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="3.5"/>
+      <Border x:Name="PART_Indicator" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}" CornerRadius="3.5"/>
+      <Border x:Name="IndeterminateClip" CornerRadius="3.5" ClipToBounds="True" Visibility="Collapsed">
+       <Border x:Name="IndeterminateBar" Width="160" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}" CornerRadius="3.5">
+        <Border.RenderTransform>
+         <TranslateTransform x:Name="IndeterminateSlide" X="-160"/>
+        </Border.RenderTransform>
+       </Border>
+      </Border>
+     </Grid>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsIndeterminate" Value="True">
+       <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed"/>
+       <Setter TargetName="IndeterminateClip" Property="Visibility" Value="Visible"/>
+       <Trigger.EnterActions>
+        <BeginStoryboard x:Name="SlideStory">
+         <Storyboard RepeatBehavior="Forever">
+          <DoubleAnimation Storyboard.TargetName="IndeterminateSlide" Storyboard.TargetProperty="X"
+                           From="-160" To="960" Duration="0:0:1.6"/>
+         </Storyboard>
+        </BeginStoryboard>
+       </Trigger.EnterActions>
+       <Trigger.ExitActions>
+        <StopStoryboard BeginStoryboardName="SlideStory"/>
+       </Trigger.ExitActions>
+      </Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+
+ <!-- Global themed TabControl -->
+ <Style TargetType="TabControl">
+  <Setter Property="Background" Value="{DynamicResource BgSurface}"/>
+  <Setter Property="BorderBrush" Value="{DynamicResource BorderControl}"/>
+  <Setter Property="BorderThickness" Value="1"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="TabControl">
+     <DockPanel KeyboardNavigation.TabNavigation="Local">
+      <TabPanel DockPanel.Dock="Top" IsItemsHost="True" Background="Transparent" Margin="0,0,0,2"/>
+      <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+              BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
+       <ContentPresenter ContentSource="SelectedContent" Margin="{TemplateBinding Padding}"/>
+      </Border>
+     </DockPanel>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
  </Style>
 
  <Style TargetType="DataGridRow">

@@ -21,12 +21,6 @@
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
-  <Style x:Key="CellStyle" TargetType="DataGridCell">
-   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="DataGridCell">
-    <Border Background="{TemplateBinding Background}" Padding="6,0"><ContentPresenter VerticalAlignment="Center"/></Border>
-   </ControlTemplate></Setter.Value></Setter>
-  </Style>
   <Style x:Key="EllipsisCellText" TargetType="TextBlock">
    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
    <Setter Property="VerticalAlignment" Value="Center"/>
@@ -61,7 +55,7 @@
     <DataGrid x:Name="Runs" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
               GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource DividerBrush}" RowHeight="34" ColumnHeaderHeight="34"
               CanUserSortColumns="False" BorderBrush="{DynamicResource BorderControl}" Background="{DynamicResource BgSurface}" RowBackground="{DynamicResource BgSurface}" Foreground="{DynamicResource FgPrimary}"
-              ScrollViewer.HorizontalScrollBarVisibility="Auto" CellStyle="{StaticResource CellStyle}" SelectionChanged="RunSelected">
+              ScrollViewer.HorizontalScrollBarVisibility="Auto" SelectionChanged="RunSelected">
      <DataGrid.Columns>
       <DataGridTemplateColumn x:Name="ColStatus" Header="状态" Width="118" MinWidth="104">
        <DataGridTemplateColumn.CellTemplate><DataTemplate>
@@ -95,7 +89,7 @@
      <DataGrid x:Name="IssuesGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
                GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource DividerBrush}" RowHeight="36" ColumnHeaderHeight="34"
                CanUserSortColumns="False" BorderBrush="{DynamicResource BorderControl}" Background="{DynamicResource BgSurface}" RowBackground="{DynamicResource BgSurface}" Foreground="{DynamicResource FgPrimary}"
-               ScrollViewer.HorizontalScrollBarVisibility="Auto" CellStyle="{StaticResource CellStyle}" SelectionChanged="IssueSelected">
+               ScrollViewer.HorizontalScrollBarVisibility="Auto" SelectionChanged="IssueSelected">
       <DataGrid.Columns>
        <DataGridTextColumn x:Name="ColSource" Header="来源" Binding="{Binding SourceAlias}" ElementStyle="{StaticResource EllipsisCellText}" Width="108" MinWidth="88"/>
        <DataGridTextColumn x:Name="ColPath" Header="文件路径" Binding="{Binding Path}" ElementStyle="{StaticResource EllipsisCellText}" Width="2*" MinWidth="220"/>

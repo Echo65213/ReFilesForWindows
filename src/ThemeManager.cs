@@ -20,6 +20,8 @@ public static class ThemeManager
 
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd,int attr,ref int attrValue,int attrSize);
+    [DllImport("user32.dll")]
+    static extern bool SetWindowPos(IntPtr hwnd,IntPtr insertAfter,int x,int y,int cx,int cy,uint flags);
 
     static string preference=Auto;
     static bool isDark;
@@ -140,6 +142,7 @@ public static class ThemeManager
             int value=dark?1:0;
             if(DwmSetWindowAttribute(hwnd,DwmwaUseImmersiveDarkMode,ref value,sizeof(int))!=0)
                 DwmSetWindowAttribute(hwnd,DwmwaUseImmersiveDarkModeLegacy,ref value,sizeof(int));
+            SetWindowPos(hwnd,IntPtr.Zero,0,0,0,0,0x0027);
         }catch{}
     }
 
