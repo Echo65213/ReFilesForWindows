@@ -1,0 +1,100 @@
+name: Release
+on:
+  push:
+    tags:
+      - 'v*'
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build, test, and package portable + installer
+        shell: pwsh
+        run: ./build.ps1 -Test -Installer
+      - name: Prepare release assets and SHA-256 checksums
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $ver = $tag.TrimStart('v')
+          $setupSrc = Get-ChildItem -LiteralPath artifacts -Filter '*-安装版.exe' | Select-Object -First 1
+          $portableSrc = Get-ChildItem -LiteralPath artifacts -Filter '*-免安装版.exe' | Select-Object -First 1
+          if (!$setupSrc -or !$portableSrc) { throw '未找到打包生成的安装版或免安装版 EXE' }
+
+          $relDir = 'artifacts/release-upload'
+          New-Item -ItemType Directory -Force -Path $relDir | Out-Null
+          $setupName = "ReFilesForWindows-$ver-Setup-win-x64.exe"
+          $portableName = "ReFilesForWindows-$ver-Portable-win-x64.exe"
+          $setupOut = Join-Path $relDir $setupName
+          $portableOut = Join-Path $relDir $portableName
+          Copy-Item -LiteralPath $setupSrc.FullName -Destination $setupOut -Force
+          Copy-Item -LiteralPath $portableSrc.FullName -Destination $portableOut -Force
+
+          $setupHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $setupOut).Hash
+          $portableHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $portableOut).Hash
+          $setupMb = [math]::Round((Get-Item -LiteralPath $setupOut).Length / 1MB, 2)
+          $portableMb = [math]::Round((Get-Item -LiteralPath $portableOut).Length / 1MB, 2)
+
+          $sums = @(
+            "$setupHash  $setupName"
+            "$portableHash  $portableName"
+          )
+          Set-Content -LiteralPath (Join-Path $relDir 'SHA256SUMS.txt') -Value $sums -Encoding utf8
+
+          $fence = '```'
+          $notes = @(
+            "## ReFilesForWindows $tag"
+            ""
+            "适用于 **Windows 10 (1809+) / Windows 11 x64**，已内置 .NET 10 运行环境，无需额外安装依赖。"
+            ""
+            "### 下载说明 / Downloads"
+            ""
+            "- **安装版（推荐）/ Standard Installer**（$setupMb MB）：``$setupName``"
+            "  - 中文安装向导，支持自定义目录、桌面与开始菜单快捷方式、控制面板标准卸载、升级覆盖自动关闭旧进程，卸载时自动清理开机自启并保留历史备份。"
+            "- **免安装版 / Portable Single-File**（$portableMb MB）：``$portableName``"
+            "  - 单个绿色可执行文件，拷贝到任意目录双击即可运行。升级覆盖前请先在托盘右键退出旧程序。"
+            ""
+            "### 主要特性 / Highlights"
+            ""
+            "- 沿时间轴浏览多个本地 NTFS 文件夹的历史版本，支持「仅看有变化」筛选、列头排序、右键直接复制取回。"
+            "- 跨来源与全部历史时间点的全局文件名搜索（自动合并连续相同版本，悬浮显示完整路径）。"
+            "- 单文件异常隔离与自动重试：被独占锁定、权限不足或持续写入的文件不再拖垮整轮备份，已有历史版本的文件自动沿用旧版且绝不误判为删除；配套 SQLite 异常明细、本机离线失败日志与「备份日志与异常明细」窗口。"
+            "- 可选原生 Windows 卷影快照（VSS，默认关闭，需管理员权限）与通配符/目录排除规则。"
+            "- 支持 64 MiB 大文件断点续传、NTFS 命名流、空间上限自动清理与完整性校验。"
+            ""
+            "### SHA-256 校验值"
+            ""
+            "${fence}text"
+            "$setupHash  $setupName"
+            "$portableHash  $portableName"
+            $fence
+            ""
+            "---"
+            "*开源与版权声明：本项目按 MIT 许可证开源，为 Vibe Coding（AI 辅助编程）作品，软件名称与图标均来自 AI 设计。如涉嫌侵权请联系 zhangfulei6521@163.com。*"
+          ) -join "`n"
+          Set-Content -LiteralPath (Join-Path $relDir 'RELEASE_NOTES.md') -Value $notes -Encoding utf8
+      - name: Publish GitHub Release
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $ver = $tag.TrimStart('v')
+          $relDir = 'artifacts/release-upload'
+          $setupAsset = "$relDir/ReFilesForWindows-$ver-Setup-win-x64.exe#ReFilesForWindows-$ver-安装版 (Setup, 推荐).exe"
+          $portableAsset = "$relDir/ReFilesForWindows-$ver-Portable-win-x64.exe#ReFilesForWindows-$ver-免安装版 (Portable).exe"
+          $sumAsset = "$relDir/SHA256SUMS.txt#SHA256SUMS.txt"
+
+          gh release create $tag `
+            --title "ReFilesForWindows $tag" `
+            --notes-file "$relDir/RELEASE_NOTES.md" `
+            $setupAsset `
+            $portableAsset `
+            $sumAsset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
