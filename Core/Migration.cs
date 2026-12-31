@@ -154,7 +154,7 @@ public sealed partial class Engine
             using var copiedHandle=Open(copy);
             var copiedStat=Stat(copiedHandle);
             if(entry.ObjectKey.Length>0)verifiedObjects.Add((entry.ObjectKey,copiedStat.Change));
-            transferred+=entry.Length+(entry.Streams?.Sum(x=>x.Length)??0);
+            transferred+=entry.Length+StreamsLength(entry.Streams);
             return entry with {Index=copiedStat.Id};
         }
     }

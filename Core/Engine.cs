@@ -214,6 +214,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         catalog.Recover(p,token);
         var pending=CheckDir(Directory.CreateDirectory(stage.Location).FullName);
         catalog.Collect(p);
+        var excludeMatcher=new ExcludeMatcher(p.Excludes);
         // Check the lower bound before writing any data. Counting only changed
         // files could discard history even though the latest tree alone cannot fit.
         if(p.QuotaBytes>0){
@@ -225,7 +226,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                     RecurseSubdirectories=false,AttributesToSkip=0,IgnoreInaccessible=false})){
                     Limit(item.Name);
                     bool isDir=item is DirectoryInfo;
-                    if(IsExcluded(item.Name,isDir,p.Excludes))continue;
+                    if(excludeMatcher.Matches(item.Name,isDir))continue;
                     if(isDir){
                         if(item.Attributes.HasFlag(FileAttributes.ReparsePoint))
                             throw new IOException(L10n.T("不支持链接目录：","Symbolic link folders are not supported: ")+item.FullName);
@@ -333,7 +334,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                         Limit(f.Name);
                         if(!visited.Add(f.Name))continue;
                         bool isDir=f is DirectoryInfo;
-                        if(IsExcluded(f.Name,isDir,p.Excludes))continue;
+                        if(excludeMatcher.Matches(f.Name,isDir))continue;
                         if(isDir){
                             Name(f.Name);
                             if(f.Attributes.HasFlag(FileAttributes.ReparsePoint))
@@ -394,7 +395,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                         }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){throw ClassifySourceError(ex,logicalPath);}
 
                         var sourceId=info.Id+"-"+info.Change;
-                        long fileTotal=checked(size+streams.Sum(x=>x.Length));
+                        long fileTotal=checked(size+StreamsLength(streams));
                         CheckQuota(checked(currentBytes+fileTotal),p.QuotaBytes);
 
                         if(prior!=null&&prior.Identity==sourceId&&prior.Length==size&&prior.Modified==modified&&MatchesStreams(readPath,logicalPath,streams,prior.Streams)){
@@ -464,7 +465,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
             if(prior!=null){
                 // Must verify the carried-forward historical object is still intact (fatal if corrupted).
                 VerifyHistoryObject(catalog,p.Target,prior);
-                long priorBytes=checked(prior.Length+(prior.Streams?.Sum(x=>x.Length)??0));
+                long priorBytes=checked(prior.Length+StreamsLength(prior.Streams));
                 currentBytes=checked(currentBytes+priorBytes);
                 CheckQuota(currentBytes,p.QuotaBytes);
                 catalog.MarkSeen(priorRow);

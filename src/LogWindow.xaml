@@ -4,27 +4,8 @@
  ShowInTaskbar="False" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" Foreground="{DynamicResource FgPrimary}" Background="{DynamicResource BgWindow}"
  Icon="ReFilesForWindows.ico" PreviewKeyDown="LogKey">
  <Window.Resources>
-  <Style TargetType="Button">
-   <Setter Property="Background" Value="{DynamicResource BgButton}"/>
-   <Setter Property="Foreground" Value="{DynamicResource FgPrimary}"/>
-   <Setter Property="BorderBrush" Value="{DynamicResource BorderControl}"/>
+  <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
    <Setter Property="Padding" Value="12,5"/>
-   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-    <Border x:Name="box" Padding="{TemplateBinding Padding}" CornerRadius="5" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Background="{TemplateBinding Background}">
-     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-    </Border>
-    <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
-     <Trigger Property="IsPressed" Value="True"><Setter TargetName="box" Property="Opacity" Value=".7"/></Trigger>
-     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="box" Property="Opacity" Value=".42"/></Trigger>
-    </ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
-  </Style>
-  <Style x:Key="EllipsisCellText" TargetType="TextBlock">
-   <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-   <Setter Property="VerticalAlignment" Value="Center"/>
-   <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
   </Style>
  </Window.Resources>
  <DockPanel Margin="16">

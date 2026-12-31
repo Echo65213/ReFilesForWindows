@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 
 namespace TimeBackup;
@@ -63,8 +65,68 @@ public record Entry(string Name,bool Folder,long Length,DateTime Modified,string
     [System.Text.Json.Serialization.JsonIgnore]
     public string Time=>Modified.ToLocalTime().ToString("yyyy/MM/dd HH:mm");
 }
-public static class Storage
+public static partial class Storage
 {
+    [GeneratedRegex(@"^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³]) *(?:\.|$)",RegexOptions.IgnoreCase)]
+    private static partial Regex ReservedDosNameRegex();
+    static readonly char[] InvalidNameChars=Path.GetInvalidFileNameChars();
+    internal sealed class ExcludeMatcher
+    {
+        readonly HashSet<string>? exactAll,exactDir;
+        readonly string[] wildAll,wildDir;
+        public bool IsEmpty {get;}
+        public ExcludeMatcher(string[]? excludes)
+        {
+            if(excludes==null||excludes.Length==0){
+                wildAll=[];wildDir=[];IsEmpty=true;return;
+            }
+            List<string>? wAll=null,wDir=null;
+            foreach(var raw in excludes){
+                if(string.IsNullOrWhiteSpace(raw))continue;
+                var span=raw.AsSpan().Trim();
+                bool dirOnly=span.StartsWith('/')||span.StartsWith('\\')||span.EndsWith('/')||span.EndsWith('\\');
+                if(dirOnly){
+                    span=span.Trim(['/','\\']);
+                    if(span.IsEmpty)continue;
+                }
+                string pat=span.ToString();
+                bool hasWild=span.IndexOfAny('*','?')>=0;
+                if(dirOnly){
+                    if(hasWild)(wDir??=[]).Add(pat);
+                    else (exactDir??=new(StringComparer.OrdinalIgnoreCase)).Add(pat);
+                }else{
+                    if(hasWild)(wAll??=[]).Add(pat);
+                    else (exactAll??=new(StringComparer.OrdinalIgnoreCase)).Add(pat);
+                }
+            }
+            wildAll=wAll?.ToArray()??[];
+            wildDir=wDir?.ToArray()??[];
+            IsEmpty=exactAll==null&&exactDir==null&&wildAll.Length==0&&wildDir.Length==0;
+        }
+        public bool Matches(string name,bool isDirectory)
+        {
+            if(IsEmpty)return false;
+            if(exactAll!=null&&exactAll.Contains(name))return true;
+            if(isDirectory&&exactDir!=null&&exactDir.Contains(name))return true;
+            foreach(var pat in wildAll)
+                if(System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(pat,name,ignoreCase:true))return true;
+            if(isDirectory){
+                foreach(var pat in wildDir)
+                    if(System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(pat,name,ignoreCase:true))return true;
+            }
+            return false;
+        }
+    }
+    public static bool SameSource(Source a,Source b)=>
+        (!string.IsNullOrEmpty(a.Identity)&&!string.IsNullOrEmpty(b.Identity)&&a.Identity==b.Identity)||
+        string.Equals(a.Path,b.Path,StringComparison.OrdinalIgnoreCase);
+    internal static long StreamsLength(StreamPart[]? streams)
+    {
+        if(streams==null||streams.Length==0)return 0;
+        long total=0;
+        for(int i=0;i<streams.Length;i++)total=checked(total+streams[i].Length);
+        return total;
+    }
     [DllImport("kernel32.dll",SetLastError=true,CharSet=CharSet.Unicode)]
     static extern SafeFileHandle CreateFileW(string path,uint access,uint share,IntPtr security,uint disposition,uint flags,IntPtr template);
     [DllImport("kernel32.dll",SetLastError=true)]
@@ -93,11 +155,14 @@ public static class Storage
     {
         if(string.IsNullOrWhiteSpace(path))return path;
         string native=NativePath(path);
-        uint len=GetLongPathNameW(native,new System.Text.StringBuilder(1),0);
-        if(len==0)return path;
-        var sb=new System.Text.StringBuilder((int)len+1);
+        var sb=new StringBuilder(Math.Max(260,native.Length+16));
         uint written=GetLongPathNameW(native,sb,(uint)sb.Capacity);
-        if(written==0||written>=sb.Capacity)return path;
+        if(written==0)return path;
+        if(written>=sb.Capacity){
+            sb.EnsureCapacity((int)written+1);
+            written=GetLongPathNameW(native,sb,(uint)sb.Capacity);
+            if(written==0||written>=sb.Capacity)return path;
+        }
         string result=sb.ToString();
         if(result.StartsWith(@"\\?\",StringComparison.Ordinal)&&!path.StartsWith(@"\\?\",StringComparison.Ordinal))
             result=result[4..];
@@ -127,8 +192,8 @@ public static class Storage
     }
     public static string Name(string n)
     {
-        if(string.IsNullOrWhiteSpace(n)||n.IndexOfAny(Path.GetInvalidFileNameChars())>=0||n.EndsWith('.')||n.EndsWith(' ')||
-            System.Text.RegularExpressions.Regex.IsMatch(n,@"^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³]) *(?:\.|$)",System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        if(string.IsNullOrWhiteSpace(n)||n.IndexOfAny(InvalidNameChars)>=0||n.EndsWith('.')||n.EndsWith(' ')||
+            ReservedDosNameRegex().IsMatch(n))
             throw new IOException(L10n.T("不安全的文件名：","Unsafe file name: ")+n);
         return n;
     }
@@ -151,7 +216,7 @@ public static class Storage
                 if(!stream.Name.StartsWith(':')||!stream.Name.EndsWith(":$DATA",StringComparison.Ordinal))
                     throw new IOException(L10n.T("不支持的 NTFS 数据流：","Unsupported NTFS data stream: ")+path);
                 var name=stream.Name[1..^6];
-                if(name.Length==0||name.IndexOfAny(Path.GetInvalidFileNameChars())>=0||name.EndsWith('.')||name.EndsWith(' '))
+                if(name.Length==0||name.IndexOfAny(InvalidNameChars)>=0||name.EndsWith('.')||name.EndsWith(' '))
                     throw new IOException(L10n.T("不支持的附加数据流名称：","Unsupported alternate data stream name: ")+path);
                 (parts??=[]).Add(new(name,stream.Size,""));
             }while(FindNextStreamW(handle,out stream));
@@ -161,7 +226,8 @@ public static class Storage
     }
     public static string CheckDir(string path)
     {
-        if(!System.Text.RegularExpressions.Regex.IsMatch(path,@"^[A-Za-z]:\\")||path.Contains('/'))throw new IOException(L10n.T("请选择本地磁盘下的文件夹","Please select a folder on a local drive"));
+        if(path.Length<3||!char.IsAsciiLetter(path[0])||path[1]!=':'||path[2]!='\\'||path.Contains('/'))
+            throw new IOException(L10n.T("请选择本地磁盘下的文件夹","Please select a folder on a local drive"));
         if(path.Length<=3)throw new IOException(L10n.T("请选择磁盘下的子目录","Please select a subfolder rather than a drive root"));
         string current=path[..3];
         var drive=new DriveInfo(current);
@@ -172,7 +238,7 @@ public static class Storage
                 throw new IOException(L10n.T("目录不可用或为链接：","Folder is unavailable or is a symbolic link: ")+current);
         }
         using var h=Open(current);
-        var b=new System.Text.StringBuilder(Math.Min(32768,current.Length+16));
+        var b=new StringBuilder(Math.Min(32768,current.Length+16));
         if(GetFinalPathNameByHandleW(h,b,(uint)b.Capacity,0)==0||!string.Equals(b.ToString(),@"\\?\"+current,StringComparison.OrdinalIgnoreCase))
             throw new IOException(L10n.T("请使用真实完整路径：","Please use the real canonical path: ")+current);
         return current;
@@ -202,16 +268,17 @@ public static class Storage
     public static bool IsExcluded(string name,bool isDirectory,string[]? excludes)
     {
         if(excludes==null||excludes.Length==0)return false;
+        var nameSpan=name.AsSpan();
         foreach(var raw in excludes){
             if(string.IsNullOrWhiteSpace(raw))continue;
-            var pat=raw.Trim();
-            bool dirOnly=pat.EndsWith('/')||pat.EndsWith('\\')||pat.StartsWith('/')||pat.StartsWith('\\');
+            var pat=raw.AsSpan().Trim();
+            bool dirOnly=pat.StartsWith('/')||pat.StartsWith('\\')||pat.EndsWith('/')||pat.EndsWith('\\');
             if(dirOnly){
                 if(!isDirectory)continue;
-                pat=pat.Trim('/','\\');
-                if(pat.Length==0)continue;
+                pat=pat.Trim(['/','\\']);
+                if(pat.IsEmpty)continue;
             }
-            if(System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(pat,name,ignoreCase:true))return true;
+            if(System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(pat,nameSpan,ignoreCase:true))return true;
         }
         return false;
     }
@@ -229,16 +296,18 @@ public static class Storage
                 throw new IOException(L10n.T("运行日志路径异常：","Invalid run log path: ")+path);
             var line=JsonSerializer.Serialize(record)+Environment.NewLine;
             File.AppendAllText(path,line);
-            var lines=File.ReadAllLines(path);
-            if(lines.Length>600){
-                var kept=lines[^500..];
-                var tmp=path+"."+Guid.NewGuid().ToString("N");
-                try{
-                    File.WriteAllLines(tmp,kept);
-                    File.Replace(tmp,path,null);
-                }catch{
-                    if(File.Exists(tmp))try{File.Delete(tmp);}catch{}
-                    throw;
+            if(new FileInfo(path).Length>64_000){
+                var lines=File.ReadAllLines(path);
+                if(lines.Length>600){
+                    var kept=lines[^500..];
+                    var tmp=path+"."+Guid.NewGuid().ToString("N");
+                    try{
+                        File.WriteAllLines(tmp,kept);
+                        File.Replace(tmp,path,null);
+                    }catch{
+                        if(File.Exists(tmp))try{File.Delete(tmp);}catch{}
+                        throw;
+                    }
                 }
             }
         }

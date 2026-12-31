@@ -4,59 +4,11 @@
  ResizeMode="CanResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
  Background="{DynamicResource BgWindow}" Foreground="{DynamicResource FgPrimary}" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" PreviewKeyDown="WindowKeyDown">
 <Window.Resources>
- <Style TargetType="Button">
+ <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
   <Setter Property="Padding" Value="12,6"/>
-  <Setter Property="Background" Value="{DynamicResource BgButton}"/>
-  <Setter Property="Foreground" Value="{DynamicResource FgPrimary}"/>
-  <Setter Property="BorderBrush" Value="{DynamicResource BorderControl}"/>
-  <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-   <Border x:Name="box" Padding="{TemplateBinding Padding}" CornerRadius="6" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Background="{TemplateBinding Background}">
-    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-   </Border>
-   <ControlTemplate.Triggers>
-    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
-    <Trigger Property="IsPressed" Value="True"><Setter TargetName="box" Property="Opacity" Value=".75"/></Trigger>
-    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="box" Property="Opacity" Value=".45"/></Trigger>
-   </ControlTemplate.Triggers>
-  </ControlTemplate></Setter.Value></Setter>
  </Style>
- <Style TargetType="TextBox">
-  <Setter Property="Background" Value="{DynamicResource BgInput}"/>
-  <Setter Property="Foreground" Value="{DynamicResource FgPrimary}"/>
-  <Setter Property="CaretBrush" Value="{DynamicResource FgPrimary}"/>
-  <Setter Property="BorderBrush" Value="{DynamicResource BorderControl}"/>
-  <Setter Property="BorderThickness" Value="1"/>
-  <Setter Property="Padding" Value="9,5"/>
-  <Setter Property="VerticalContentAlignment" Value="Center"/>
-  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
-   <Border x:Name="frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" SnapsToDevicePixels="True">
-    <Grid>
-     <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" Focusable="False"/>
-     <TextBlock x:Name="hint" Text="{TemplateBinding Tag}" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" Foreground="{DynamicResource FgHint}" FontSize="12" IsHitTestVisible="False" Visibility="Collapsed"/>
-    </Grid>
-   </Border>
-   <ControlTemplate.Triggers>
-    <Trigger Property="Text" Value=""><Setter TargetName="hint" Property="Visibility" Value="Visible"/></Trigger>
-    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="frame" Property="BorderBrush" Value="{DynamicResource BorderHover}"/></Trigger>
-    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="frame" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
-   </ControlTemplate.Triggers>
-  </ControlTemplate></Setter.Value></Setter>
- </Style>
- <Style TargetType="ListBoxItem">
-  <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-  <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
-   <Border Background="Transparent" Padding="0,1">
-    <Border x:Name="row" Background="Transparent" Padding="8,6" CornerRadius="4">
-     <ContentPresenter/>
-    </Border>
-   </Border>
-   <ControlTemplate.Triggers>
-    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="row" Property="Background" Value="{DynamicResource BgHover}"/></Trigger>
-    <Trigger Property="IsSelected" Value="True"><Setter TargetName="row" Property="Background" Value="{DynamicResource BgSelected}"/><Setter Property="Foreground" Value="{DynamicResource FgSelected}"/></Trigger>
-   </ControlTemplate.Triggers>
-  </ControlTemplate></Setter.Value></Setter>
+ <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+  <Setter Property="Padding" Value="8,6"/>
  </Style>
 </Window.Resources>
 <DockPanel Margin="18,16,18,14">

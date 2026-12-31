@@ -1,5 +1,20 @@
 # 更新记录
 
+## 1.0.0
+
+- **核心扫描性能与代码结构精炼**：
+  - 新增预编译排除规则匹配器（`Storage.ExcludeMatcher`），每轮备份前将排除规则拆分为 O(1) 精确集合与预裁剪通配符数组，大幅减少大目录扫描中的临时字符串分配；静态 `IsExcluded` 同步改为 `ReadOnlySpan<char>` 零分配实现。
+  - 保留文件名与进度解析切换为 `[GeneratedRegex]` 源生成正则，新增 `Storage.StreamsLength` 消除热路径 LINQ 闭包分配，`RecordRun` 增加 64 KB 门控减少单轮冗余读盘，统一 `Storage.SameSource` 与 `DirectoryIndex.BuildChildClauses` 消除重复逻辑。
+- **界面样式收敛与后台托盘低内存**：
+  - 将 6 个窗口重复定义的 `Button`、`TextBox`、`ComboBox`、`ComboBoxItem`、`ListBoxItem` 与 `EllipsisCellText` 样式统一收敛至 `src/ThemeResources.xaml`（净减约 210 行 XAML）。
+  - 主窗口与搜索窗口关闭时主动解除列表绑定引用，退回系统托盘或后台任务结束无窗口打开时触发非阻塞 GC 与工作集收缩；`SmoothScroll` 缓存 `ScrollViewer` 弱引用避免滚轮重复遍历视觉树。
+- **零闪烁预览交互与搜索定位修复**：
+  - 主窗口左下角固定展示简洁的计划状态（`ScheduleStatus`），不再残留打开的文件名或临时任务文本；双击打开历史只读副本启用 350ms 静默防抖（`quiet: true`），普通文件打开期间左右底栏、按钮与任务栏图标全程不闪烁（超大文件超过 350ms 后平滑切入进度条）；完整性检查通过升级为 Toast / 弹窗清晰提示。
+  - 修复全局搜索点击「定位到时间轴」因关闭窗口清空列表导致无法跳转的问题。
+- **文档、内置帮助与全新浅/深色截图**：
+  - 内置「使用帮助」新增「快捷键与技巧」标签页并启用像素滚轮；使用隔离合成数据重制 4 张高分界面截图（浅色主界面、深色主界面、全局搜索、深色设置）；全面升级中英双语 `README.md` / `README.en.md`、`docs/guide.md`，并新增完整 [项目优化日志](docs/optimization-log.md)。
+  - 回归测试扩充至 149 项并全部通过。
+
 ## 0.9.5
 
 - **彻底修复文件列表与异常明细列表正中央隐形点击死区**：

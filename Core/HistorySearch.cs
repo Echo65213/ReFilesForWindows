@@ -73,9 +73,6 @@ internal sealed partial class DirectoryIndex
             try{Exec("ROLLBACK;");}catch{}
         }
     }
-    static bool SameSource(Source a,Source b)=>
-        (!string.IsNullOrEmpty(a.Identity)&&!string.IsNullOrEmpty(b.Identity)&&a.Identity==b.Identity)||
-        string.Equals(a.Path,b.Path,StringComparison.OrdinalIgnoreCase);
 }
 
 public sealed partial class Engine

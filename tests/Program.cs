@@ -812,4 +812,29 @@ Check(IsBlockedPreviewExtension("run.exe")&&IsBlockedPreviewExtension("script.ps
     var bigEntrySize=new Entry("video.mp4",false,2L*1073741824L,DateTime.UtcNow,"","").Size;
     var medEntrySize=new Entry("archive.zip",false,500L*1048576L,DateTime.UtcNow,"","").Size;
     Check(bigEntrySize=="2.00 GB"&&medEntrySize=="500.0 MB","大文件大小单位自动升级至 GB 显示");
+
+    // Pre-compiled ExcludeMatcher parity with IsExcluded + SameSource + RecordRun rotation.
+    string[] sampleRules=[..DefaultExcludes,"/target","  ","*.custom","ExactFile.bin","*CacheDir/"];
+    var matcher=new ExcludeMatcher(sampleRules);
+    (string Name,bool IsDir)[] probes=[
+        ("target",true),("target",false),("OUT",true),("out",false),("node_modules",true),
+        ("demo.tmp",false),("a.custom",false),("EXACTFILE.BIN",false),("MyCacheDir",true),("MyCacheDir",false),
+        ("PhotoPreviews.lrdata",true),("PhotoPreviews.lrdata",false),("Thumbs.db",false),("readme.md",false),("src",true)
+    ];
+    bool parity=probes.All(x=>matcher.Matches(x.Name,x.IsDir)==IsExcluded(x.Name,x.IsDir,sampleRules));
+    Check(parity&&matcher.Matches("target",true)&&!matcher.Matches("target",false)&&
+          matcher.Matches("MyCacheDir",true)&&!matcher.Matches("MyCacheDir",false)&&
+          matcher.Matches("demo.tmp",false)&&!matcher.Matches("readme.md",false),
+          "预编译排除匹配器与静态排除规则在目录、通配符及边界用例上完全一致");
+    Check(SameSource(new Source(@"D:\Work","Work","ID-1"),new Source(@"D:\Other","Other","ID-1"))&&
+          SameSource(new Source(@"D:\Work","Work",""),new Source(@"d:\work","work",""))&&
+          !SameSource(new Source(@"D:\Work","Work","ID-1"),new Source(@"D:\Other","Other","ID-2")),
+          "来源身份与路径去重判定一致");
+    var rotLog=Path.Combine(sandbox,"rotate-runs.jsonl");
+    var baseT=DateTime.UtcNow;
+    for(int i=0;i<601;i++)
+        RecordRun(new RunRecord(baseT.AddSeconds(i),baseT.AddSeconds(i+1),@"Z:\RotRepo","Success",$"s{i}",1,0,1,0,0,0,false,"ok"),rotLog);
+    var rotated=LoadRuns(@"Z:\RotRepo",rotLog);
+    Check(rotated.Length==500&&rotated[0].SnapshotId=="s600"&&rotated[^1].SnapshotId=="s101",
+          "本机运行日志超过 600 条时自动截断保留最近 500 条");
 }

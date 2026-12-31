@@ -20,6 +20,7 @@ partial class MainWindow : Window
 {
     sealed class FileRow(Entry entry) : INotifyPropertyChanged
     {
+        static readonly PropertyChangedEventArgs IsCheckedArgs=new(nameof(IsChecked));
         bool isChecked;
         public Entry Entry {get;}=entry;
         public string Name=>Entry.Name;
@@ -29,7 +30,7 @@ partial class MainWindow : Window
         public bool IsChecked
         {
             get=>isChecked;
-            set{if(isChecked!=value){isChecked=value;PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(nameof(IsChecked)));}}
+            set{if(isChecked!=value){isChecked=value;PropertyChanged?.Invoke(this,IsCheckedArgs);}}
         }
         public event PropertyChangedEventHandler? PropertyChanged;
     }
@@ -64,7 +65,7 @@ partial class MainWindow : Window
     const int PageSize=500,HistorySize=60;
     System.Threading.CancellationTokenSource? query;
     void StopQuery(){query?.Cancel();query?.Dispose();query=null;}
-    bool loading;
+    bool loading,busyVisuals;
     internal MainWindow(Program owner)
     {
         app=owner;
@@ -72,7 +73,7 @@ partial class MainWindow : Window
         ThemeManager.Attach(this);
         ApplyLanguage();
         toastTimer.Tick+=(_,_)=>{toastTimer.Stop();ToastBanner.Visibility=Visibility.Collapsed;UpdateVssBanner();};
-        progressDelayTimer.Tick+=(_,_)=>{progressDelayTimer.Stop();if(app.Busy)ProgressBanner.Visibility=Visibility.Visible;};
+        progressDelayTimer.Tick+=(_,_)=>{progressDelayTimer.Stop();if(app.Busy){busyVisuals=true;Refresh();}};
         Loaded+=(_,_)=>{
             app.Changed+=Refresh;L10n.LanguageChanged+=OnLanguageChanged;ThemeManager.ThemeChanged+=Refresh;
             LoadHistory();
@@ -82,11 +83,13 @@ partial class MainWindow : Window
                 ShowToast(notice);
             }
         };
-        Closed+=(_,_)=>{toastTimer.Stop();progressDelayTimer.Stop();request++;StopQuery();app.Changed-=Refresh;L10n.LanguageChanged-=OnLanguageChanged;ThemeManager.ThemeChanged-=Refresh;};
+        Closed+=(_,_)=>{
+            toastTimer.Stop();progressDelayTimer.Stop();request++;StopQuery();
+            app.Changed-=Refresh;L10n.LanguageChanged-=OnLanguageChanged;ThemeManager.ThemeChanged-=Refresh;
+            Files.ItemsSource=null;Timeline.ItemsSource=null;Sources.ItemsSource=null;
+            rows=[];roots=[];currentSources=[];visibleSources=[];snapshot=null;activeSource=null;
+        };
     }
-    static bool SameSource(Source a,Source b)=>
-        (!string.IsNullOrEmpty(a.Identity)&&!string.IsNullOrEmpty(b.Identity)&&a.Identity==b.Identity)||
-        string.Equals(a.Path,b.Path,StringComparison.OrdinalIgnoreCase);
     static Source? FindSourceInSnapshot(Snapshot s,Source target)=>
         s.Plan.Sources.FirstOrDefault(x=>SameSource(x,target));
 
@@ -240,7 +243,8 @@ partial class MainWindow : Window
     void DismissToastClick(object sender,RoutedEventArgs e){toastTimer.Stop();ToastBanner.Visibility=Visibility.Collapsed;UpdateVssBanner();}
     void UpdateVssBanner()
     {
-        if(app.Busy||ShadowSet.IsElevated||ToastBanner.Visibility==Visibility.Visible){
+        bool showBusy=app.Busy&&(busyVisuals||app.Paused);
+        if(showBusy||ShadowSet.IsElevated||ToastBanner.Visibility==Visibility.Visible){
             VssBanner.Visibility=Visibility.Collapsed;
             return;
         }
@@ -283,40 +287,48 @@ partial class MainWindow : Window
     void VssBannerDismissClick(object sender,RoutedEventArgs e)=>app.DismissVssTip();
     void Refresh()
     {
-        Mode.Text=app.Mode;State.Text=app.Message;
+        if(app.Busy){
+            if(!busyVisuals){
+                if(!app.QuietTask||app.Paused){
+                    progressDelayTimer.Stop();
+                    busyVisuals=true;
+                }else if(!progressDelayTimer.IsEnabled){
+                    progressDelayTimer.Start();
+                }
+            }
+        }else{
+            progressDelayTimer.Stop();
+            busyVisuals=false;
+        }
+        bool showBusy=app.Busy&&(busyVisuals||app.Paused);
+        Mode.Text=showBusy?app.Mode:app.IdleMode;
+        State.Text=app.ScheduleStatus;
         if(app.Paused){
             ModeDot.Fill=ModePausedBrush;
             Mode.Foreground=ModePausedBrush;
-        }else if(app.Busy){
+        }else if(showBusy){
             ModeDot.Fill=ModeBusyBrush;
             Mode.Foreground=ModeBusyBrush;
         }else{
             ModeDot.Fill=ModeIdleBrush;
             Mode.SetResourceReference(TextBlock.ForegroundProperty,"FgSecondary");
         }
-        Setup.IsEnabled=!app.Busy;
+        Setup.IsEnabled=!showBusy;
         SearchAll.IsEnabled=GlobalName.IsEnabled=hasHistory;
         Run.Content=T("立即备份","Back Up Now");
-        Run.IsEnabled=!app.Busy&&!app.Paused&&app.Plan!=null;
-        Run.ToolTip=app.Busy
+        Run.IsEnabled=!showBusy&&!app.Paused&&app.Plan!=null;
+        Run.ToolTip=showBusy
             ?T($"正在执行{app.ActiveTask??"任务"}，请等待完成后再操作",$"Running {app.ActiveTask??"task"}; please wait until it finishes")
             :app.Paused?T("任务已暂停，请先点击「继续」","Paused; click Resume first"):null;
         Pause.Content=app.Paused?T("继续","Resume"):T("暂停","Pause");
         int checkedCount=rows.Count(r=>r.IsChecked);
         bool hasActive=Files.SelectedItem is FileRow;
         Copy.Content=checkedCount>0?T($"复制到… ({checkedCount})",$"Copy to… ({checkedCount})"):T("复制到…","Copy to…");
-        Copy.IsEnabled=!app.Busy&&!app.Paused&&(checkedCount>0||hasActive);
+        Copy.IsEnabled=!showBusy&&!app.Paused&&(checkedCount>0||hasActive);
         Up.IsEnabled=snapshot!=null&&roots.Length>0&&path.Count>0;
-        if(app.Busy){
+        if(showBusy){
             ToastBanner.Visibility=Visibility.Collapsed;
-            if(ProgressBanner.Visibility!=Visibility.Visible){
-                if(app.Paused||app.ProgressPercent!=null){
-                    progressDelayTimer.Stop();
-                    ProgressBanner.Visibility=Visibility.Visible;
-                }else if(!progressDelayTimer.IsEnabled){
-                    progressDelayTimer.Start();
-                }
-            }
+            ProgressBanner.Visibility=Visibility.Visible;
             ProgressTitle.Text=app.Paused
                 ?T($"任务已暂停（{app.ActiveTask??"任务"}）",$"Task paused ({app.ActiveTask??"task"})")
                 :T($"正在执行{app.ActiveTask??"任务"}…",$"Running {app.ActiveTask??"task"}…");
@@ -335,7 +347,6 @@ partial class MainWindow : Window
                 TaskbarProgress.ProgressState=System.Windows.Shell.TaskbarItemProgressState.Indeterminate;
             }
         }else{
-            progressDelayTimer.Stop();
             ProgressBanner.Visibility=Visibility.Collapsed;
             TaskProgress.IsIndeterminate=false;
             TaskProgress.Value=0;
@@ -727,9 +738,8 @@ partial class MainWindow : Window
                 Engine.DiscardPreview(file);
                 throw;
             }
-            return T($"已请求打开只读副本 · {item.Name} · 如需编辑请另存为",
-                $"Opening read-only copy · {item.Name} · Use Save As to keep edits");
-        },taskName:T("打开历史文件","Open historical file"),dialogOwner:owner);
+            return "";
+        },taskName:T("打开历史文件","Open historical file"),dialogOwner:owner,quiet:true);
     }
     void MenuCopyNameClick(object sender,RoutedEventArgs e)
     {
@@ -754,7 +764,7 @@ partial class MainWindow : Window
         app.Execute(engine=>{
             engine.Export(plan,s,[],items,null);
             return T($"时间点 {s.Label} 完整性检查通过",$"Snapshot {s.Label} integrity check passed");
-        },taskName:T("完整性检查","Integrity check"));
+        },taskName:T("完整性检查","Integrity check"),onBackupDone:(_,msg)=>ShowToast(msg));
     }
     void FileKey(object sender,KeyEventArgs e)
     {
@@ -869,7 +879,7 @@ partial class MainWindow : Window
             app,p,sourceList,GlobalName.Text,
             (hit,owner)=>OpenVersion(p,hit.Snapshot,hit.Parts,hit.Item,owner),
             (hit,owner)=>CopyItems(p,hit.Snapshot,hit.Parts,[hit.Item],owner)){Owner=this};
-        if(dialog.ShowDialog()==true&&dialog.LocateRequested&&dialog.Selected is SearchHit located){
+        if(dialog.ShowDialog()==true&&dialog.LocateTarget is SearchHit located){
             LocateSearchHit(located);
         }
         GlobalName.Text=dialog.Keyword.Text;

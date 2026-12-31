@@ -296,7 +296,7 @@ partial class SettingsDialog : Window
                 Excludes=excludes
             };
             if(app.Plan!=null&&string.Equals(app.Plan.Target,p.Target,StringComparison.OrdinalIgnoreCase)){
-                var removed=app.Plan.Sources.Where(old=>!p.Sources.Any(cur=>cur.Identity==old.Identity||string.Equals(cur.Path,old.Path,StringComparison.OrdinalIgnoreCase))).ToArray();
+                var removed=app.Plan.Sources.Where(old=>!p.Sources.Any(cur=>Storage.SameSource(cur,old))).ToArray();
                 if(removed.Length>0){
                     var names=string.Join("\n",removed.Select(x=>T($"• {x.Alias}（{x.Path}）",$"• {x.Alias} ({x.Path})")));
                     var tip=T(

@@ -1,151 +1,227 @@
-<img src="src/ReFilesForWindows.png" width="72" alt="Blue rounded square icon with a red letter R">
+<p align="center">
+  <img src="src/ReFilesForWindows.png" width="76" alt="ReFilesForWindows icon">
+</p>
 
-# ReFilesForWindows
+<h1 align="center">ReFilesForWindows</h1>
 
-[简体中文](README.md) | **English**
+<p align="center">
+  <a href="README.md">简体中文</a> | <strong>English</strong>
+</p>
 
-ReFilesForWindows is a local folder time-machine backup utility for Windows 10 and Windows 11. After backing up your documents, photos, and project folders to another drive, you can browse past folder states along a timeline or search across all retained snapshots by filename. Selected versions are restored to a separate directory without modifying your current files.
+<p align="center">
+  A lightweight, zero-dependency local folder time-machine backup utility for Windows 10 &amp; Windows 11.<br>
+  Automatically back up documents, photos, and project directories to another local NTFS drive, browse any point in time, search across all retained versions, and restore safely without overwriting live files.
+</p>
 
-**0.9.5** · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · SQLite · [MIT](LICENSE)
+<p align="center">
+  <strong>1.0.0</strong> · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · Native Windows SQLite (Zero NuGet deps) · <a href="LICENSE">MIT</a>
+</p>
 
-[First Backup](#first-backup) · [Restoring Previous Versions](#restoring-previous-versions) · [Global Search](#global-search) · [Space Management](#space-management) · [Build & Package](#build--package-from-source)
+<p align="center">
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#key-features">Features</a> ·
+  <a href="#first-backup">First Backup</a> ·
+  <a href="#restoring--previewing-versions">Restore &amp; Preview</a> ·
+  <a href="#global-search--shortcuts">Search &amp; Shortcuts</a> ·
+  <a href="#locked-files--optional-vss">Locked Files &amp; VSS</a> ·
+  <a href="#space-management--migration">Quota &amp; Migration</a> ·
+  <a href="#faq">FAQ</a> ·
+  <a href="#build--package-from-source">Build</a>
+</p>
 
-![Main window showing backup sources on the left, file list in the center, and timeline on the right](docs/preview.png)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/preview-dark.png">
+    <img src="docs/preview.png" alt="ReFilesForWindows main window showing backup sources on the left, file list in the center, and timeline on the right">
+  </picture>
+</p>
 
-*Screenshots use sample data. The application UI and installer support both English and Simplified Chinese (auto-detected from Windows UI language, with instant switching in Settings).*
+<p align="center"><em>Screenshots use sample data. Both the app UI and installer support English &amp; Simplified Chinese plus Light / Dark / System themes with instant switching.</em></p>
 
-## Open a historical file
-
-Double-click a file in the timeline or global search results, or select one and press Enter (single-click selects a row cleanly, checkboxes toggle independent multi-select, and opening from Search keeps the search window open so you can compare versions or jump directly to the timeline). The file list also supports right-click → Open. Windows opens a verified, read-only temporary copy in the default app. Use Save As to keep edits. The app cleans up read-only copies older than a day on startup (and immediately on launch failure). Use Copy to… for executables, shortcuts, disk images and certain scripts.
-
-To update from 0.8.0 / 0.7.0, let any active task finish, exit from the tray and run the installer or replace the portable executable. Your plan and existing repository carry over.
-
-## Upgrading from 0.6.3
-
-Exit the old tray process and allow extra space for the one-time SQLite schema upgrade to version 5. Use 0.7.0 or later to access the upgraded repository. The first reuse of older objects requires an extra checksum read.
-
-New payloads are read back and verified with SHA-256. Reuse checks NTFS change metadata and revalidates missing, changed or expired verification records. Rechecks are staggered over 7 to 28 days and run on reuse. Historical snapshots support on-demand verification. Invalid checkpoints may be retained as `.orphan` files in `.resume`.
+---
 
 ## Key Features
 
-| What you want to do | How ReFilesForWindows handles it |
+| What you need | How ReFilesForWindows handles it |
 | --- | --- |
-| Protect multiple folders together | Add multiple local NTFS source folders into one dedicated backup repository. Browse every snapshot with its exact folder structure at that point in time. |
-| Back up automatically while working | Runs quietly in the system tray on a 15-minute, 30-minute, hourly, or daily schedule, or on demand. Scheduled and manual runs never conflict. |
-| Recover deleted or overwritten files | Pick any snapshot before the deletion or edit and copy a single file, multiple items, or an entire folder tree (including empty folders) to an independent directory. |
-| Find a file by name only | Global search scans across all retained snapshots and sources, distinguishes same-named files by original path, and restores any version directly from search results. |
-| Avoid redundant writes | Performs a full copy on the first run and reuses unchanged files afterward. Filter the timeline with "Only Changed" to jump straight to snapshots with additions, edits, or deletions. |
-| Handle locked or active files safely | Single-file fault isolation with brief automatic retries: if a file remains exclusively locked or continuously modified, existing files keep their last valid historical version (never misclassified as deleted), while brand-new unreadable files are skipped and logged in SQLite. |
-| Optional native Windows VSS | Supports opting into native Windows Volume Shadow Copy Service (`vssapi.dll`, off by default, administrator privileges required) to back up in-use files. |
-| Exclude temporary or cache files | Pre-filled with sensible defaults covering temp downloads, Office/CAD lock files, common language build/IDE caches (`node_modules/`, `__pycache__/`, `obj/`, `*.pyc`, `*.class`, etc.), and video/photo render caches (`CacheClip/`, `*Previews.lrdata/`, etc.) — editable anytime. |
-| Control backup disk usage | Optional GiB quota automatically prunes the oldest snapshots when exceeded while retaining any file objects still referenced by newer snapshots. |
-| Verify backup readability | Run read-only integrity verification (SQLite index, delta/issue logs, and full SHA-256 verification of stored files and NTFS streams) from the timeline context menu or the Backup Logs window. |
-| Bilingual UI & Dark Mode | Automatically follows your Windows UI language (English / Simplified Chinese) and Light / Dark theme, with instant live switching in Settings (including native dark title bars). |
-| Safe repository migration | Outgrowing your backup drive? Click **Migrate…** in Settings to copy all snapshots, NTFS streams, issue logs, and rebuild the SQLite index on a new empty NTFS folder while retaining the original repository. |
+| **Multi-folder unified backup** | Protect multiple local NTFS source folders in one dedicated repository on another drive. Browse every snapshot with its exact folder hierarchy, including empty folders and NTFS alternate data streams. |
+| **Quiet tray scheduling** | Runs unobtrusively in the system tray (automatically releasing UI allocations and trimming idle working set when closed to tray) on a 15-min, 30-min, hourly, daily, or manual schedule—never conflicting with manual runs. |
+| **Per-source smart timeline** | Selecting a folder on the left filters the timeline to that source; **Changes only** (on by default) jumps straight to snapshots where that specific folder changed. Removed sources move to the bottom with a **Stopped** badge and can be hidden. |
+| **Direct preview & safe restore** | Single-click to highlight, checkboxes for independent multi-select, and double-click (or `Enter`) to open a verified **read-only temporary copy** in Windows' default app. Restores always copy to a separate folder without touching live files. |
+| **Global cross-snapshot search** | Search by filename across all sources and retained snapshots (Unicode case-insensitive, source filter, exact filename toggle), merging consecutive identical versions—with non-closing **Open** preview and **Show in Timeline** jump. |
+| **Fast incremental + verified cache** | Copies full files on first run and reuses unchanged files afterward. SQLite's NTFS-change-keyed `verified` cache accelerates routine runs across all file sizes while staggering SHA-256 spot rechecks over 7–28 days against silent bit rot. |
+| **Single-file fault isolation** | Exclusively locked, permission-denied, or continuously written files are briefly retried and isolated: existing files carry forward their last valid version (never misclassified as deleted), while brand-new unreadable files are skipped and logged in SQLite. |
+| **Optional native Windows VSS** | Built-in native `vssapi.dll` non-persistent shadow copy support (Administrator required) for backing up files currently in use, paired with UAC-free elevated logon auto-start via Windows Task Scheduler. |
+| **Pre-filled smart exclusions** | Ships with 70+ sensible defaults (temp downloads, Office/CAD locks, dev/IDE caches like `node_modules/`, `target/`, `out/`, `__pycache__/`, and media render caches), editable one by one in a dedicated dialog and compiled for O(1) scan matching. |
+| **Quota pruning & safe migration** | Optional GiB quota prunes oldest snapshots while keeping shared objects referenced by newer snapshots. Click **Migrate…** in Settings to move and re-verify your entire repository onto a larger NTFS drive while keeping the original intact. |
+| **Bilingual UI & Dark Mode** | Automatically follows Windows UI language (English / Simplified Chinese) and Light / Dark theme (including native DWM dark title bars), with instant switching in Settings. |
+
+## Screenshots
+
+| Light Mode Main Window | Dark Mode Main Window |
+| :---: | :---: |
+| ![Light mode main window](docs/preview.png) | ![Dark mode main window](docs/preview-dark.png) |
+
+| Global Search (Source Filter, Preview & Show in Timeline) | Settings Dialog (Sources, Exclusions, Theme & VSS) |
+| :---: | :---: |
+| ![Global search dialog](docs/search.png) | ![Dark mode settings dialog](docs/settings-dark.png) |
 
 ## First Backup
 
-Requires **Windows 10 (1809 or later) or Windows 11 x64** (primarily tested on Windows 11 x64). Release packages include both a **Standard Installer** (`ReFilesForWindows-0.9.5-安装版.exe`) and a **Portable Single-File Edition** (`ReFilesForWindows-0.9.5-免安装版.exe`). Both bundle the .NET 10 runtime and work out of the box without installing .NET Desktop Runtime. If you downloaded the source code, follow [Build & Package from Source](#build--package-from-source).
+Requires **Windows 10 (1809 or later) or Windows 11 x64** and local NTFS volumes. GitHub Releases ship two self-contained executables that bundle the .NET 10 runtime—no separate runtime install needed:
 
-1. **Add or remove sources.** Open **Settings**, click **Add Folder** in the left **Backup Sources** panel, and select local NTFS directories such as `D:\Documents` and `D:\Photos`. Source folders must not overlap each other. Removing a source stops future backups while preserving all previously saved history (stopped sources move to the bottom of the sidebar with a badge and can be hidden).
-2. **Choose destination & schedule.** On the right panel, select a dedicated empty NTFS folder on another physical drive (e.g., `E:\ReFiles`), configure schedule, performance mode, optional space quota, exclusion rules, and optional VSS. The destination must not overlap any source.
-3. **Auto-start & tray mode.** For daily work, "Every 15 minutes" with "Smart" speed is a good starting point. Enabling auto-start launches the app into the system tray on sign-in.
-4. **Create your first snapshot.** Click **Save Settings** → **Back Up Now**. A live progress bar tracks the run (and mirrors progress onto the Windows taskbar icon).
-5. **Test a restore.** Right-click or check a sample file and copy it to a separate directory (e.g., `D:\RestoreTest`), then open the copy to verify. To verify an entire snapshot, right-click any timeline entry or use **Verify Selected Snapshot** in the **Logs** window.
+- **Standard Installer (Recommended)**: `ReFilesForWindows-1.0.0-Setup-win-x64.exe` (local build: `ReFilesForWindows-1.0.0-安装版.exe`)
+- **Portable Single-File Edition**: `ReFilesForWindows-1.0.0-Portable-win-x64.exe` (local build: `ReFilesForWindows-1.0.0-免安装版.exe`)
 
-Closing the main window keeps the app running in the system tray. Right-click the tray icon to pause, resume, inspect logs, or exit.
+1. **Add source folders.** Open **Settings**, click **＋ Add Folders** in the left **Source Folders** panel, and pick one or more non-overlapping local NTFS directories (e.g., `D:\Documents`, `D:\Photos`). Removing a source stops future backups while retaining all earlier snapshots.
+2. **Choose destination & schedule.** On the right panel, select a dedicated empty NTFS folder on another physical drive (e.g., `E:\ReFiles`), and configure frequency, speed mode, optional quota, exclusions, language/theme, and optional VSS.
+3. **Create your first snapshot.** Click **Save Settings** → **Back Up Now**. Once finished, browse your new snapshot in the timeline.
+4. **Verify a restore.** Check or right-click a sample file and choose **Copy to…** to export it to a separate directory (e.g., `D:\RestoreTest`), then open the copy to confirm.
 
-## Restoring Previous Versions
+Closing the main window keeps ReFilesForWindows running quietly in the system tray. Right-click the tray icon to open the window, back up now, inspect logs, pause/resume, or exit.
+
+## Restoring & Previewing Versions
 
 ### Browse along the timeline
 
-Suppose you write an Excel workbook in the morning and realize in the afternoon you need the version before an edit:
+Suppose you save a spreadsheet at 08:00 and overwrite it by mistake at 09:00:
 
 | Time | Action | Available in snapshots |
 | --- | --- | --- |
 | 08:00 | Save row 1 | Waiting for next backup |
 | 08:15 | Backup succeeds | Workbook with row 1 |
 | 09:00 | Add row 2 and save | Current file has 2 rows |
-| 09:15 | Backup succeeds | Newer 2-row version, plus the retained 08:15 version |
+| 09:15 | Backup succeeds | Newer 2-row version + retained 08:15 version |
 
-Select **08:15** on the right timeline (toggle **Only Changed** to skip unchanged snapshots), pick the source on the left, sort columns by name/date/size if needed, and copy the file to an independent folder. Your live file remains untouched.
+1. Pick the folder on the left and select **08:15** on the right timeline (**Changes only** skips unchanged rounds for that folder).
+2. Single-click highlights a row, left checkboxes independently multi-select items, and clicking column headers sorts by Name, Modified, or Size.
+3. Click **Copy to…** (or right-click) and choose a separate destination folder. On name conflicts, **Yes** keeps both with auto-numbering (`Report (2).xlsx`), and **No** skips existing items. Live files and repository objects are never modified.
 
-### Name conflicts during restore
+### Open a historical read-only copy
 
-- Choose **Yes** to keep both copies with automatic numbering (e.g., `Report (2).xlsx`).
-- Choose **No** to skip conflicting items (conflicting folders are skipped as a whole without merging).
+**Double-click** any file in the timeline or global search results (or select and press `Enter`, or right-click → **Open**) to verify the stored object and launch a **read-only temporary copy** in Windows' default app. Use **Save As** to keep edits. Copies older than one day are cleaned up on startup (and immediately on launch failure). Executables, scripts, shortcuts, and disk images (`.exe`, `.ps1`, `.bat`, `.iso`, `.msix`, etc.) are blocked from direct preview—use **Copy to…** first.
 
-## Global Search
+## Global Search & Shortcuts
 
-Type a filename fragment in the top search bar and press Enter. ReFilesForWindows searches across **all sources and all retained snapshots**.
+Type a filename keyword in the top search bar (or press `Ctrl + K`) and press Enter to search across **all sources and all retained snapshots**:
 
-![Global search dialog matching a.txt across multiple paths and snapshots](docs/search.png)
+- Filter by a specific backup folder using the dropdown, or toggle **Exact filename** for exact matches.
+- Consecutive snapshots with identical content (SHA-256 + NTFS streams) at the same path collapse into the most recent timestamp; edits, delete-and-recreate, and rollbacks appear separately.
+- Click **Open** to preview and compare versions without closing Search, or **Show in Timeline** to jump directly to that snapshot, directory page, and file in the main window.
 
-- Toggle **Exact Filename Match** when searching for an exact name like `a.txt`.
-- Consecutive identical snapshots of the same path are collapsed to the most recent timestamp; any change in file contents or NTFS alternate data streams creates a separate entry.
-- Hover over any cell to see the full untruncated path or filename, select a row, and click **Copy to…** to restore that exact version.
+### Keyboard Shortcuts
 
-## Incremental Backup & Performance
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl + K` / `Ctrl + Shift + F` | Focus Global Search bar |
+| `Ctrl + F` | Focus current-folder Filter box |
+| `F5` | Refresh timeline and disk usage |
+| `F1` | Open built-in Help |
+| `Space` | Check / uncheck the highlighted row |
+| `Enter` | Enter folder or open verified read-only copy |
+| `Alt + ←` / `Backspace` / Mouse Back | Navigate up one folder |
+| `Delete` | Remove selected items in Settings or Exclusion Rules |
+| `Esc` | Close Help, Logs, or Exclusion Rules dialogs |
 
-Every backup scans the configured sources, reusing unchanged files and storing modified files as new objects. Large files (64 MiB and above) support crash-safe **resumable transfers** flushed in 64 MiB checkpoints with prefix SHA-256 verification.
+## Locked Files & Optional VSS
+
+### Single-File Fault Isolation (Enabled by Default)
+
+During background scheduled runs, individual files may be actively downloading or exclusively locked. ReFilesForWindows briefly retries each affected file; if it remains unreadable:
+
+- **Previously backed-up files** carry forward their last valid version—**never misclassified as deleted** and protected from premature quota pruning.
+- **Brand-new unreadable files** are skipped and logged in SQLite (`issues.jsonl` + `issues` table, preserved across index rebuilds).
+- **Hard safety boundaries**: Unreadable folders, corrupted historical objects, disconnected backup drives, or out-of-space conditions abort and roll back the round to prevent silent omissions.
+
+Timeline dots show **green** (full success) and **orange** (partial update). **Red** failure records are stored locally in `%LOCALAPPDATA%\TimeBackup\runs-v3.jsonl` so you can still inspect failure reasons in **Logs** even when the backup drive is offline.
+
+### Optional Windows Volume Shadow Copy (VSS)
+
+To back up files currently held open by other apps, enable **Enable Windows Volume Shadow Copy (VSS)** in Settings (or click the one-click Admin restart banner in the main window):
+
+- Uses native Windows `vssapi.dll` non-persistent shadow copy sets (released automatically on completion or abort). Missing admin rights or snapshot failures report an explicit error instead of silently falling back.
+- **UAC-free elevated auto-start**: Enabling both **Start automatically at Windows sign-in** and **VSS** while running as Administrator registers an elevated Windows Task Scheduler logon task so future logins launch straight into the tray with VSS ready—no UAC prompt on sign-in. Disabling either option or uninstalling removes the task automatically.
+- Note: VSS snapshots on-disk state and cannot capture unsaved data existing only in application memory.
+
+## Incremental Backup, Performance & Verification
 
 | Performance Mode | Target Throughput | Best For |
 | --- | --- | --- |
-| Light | 16 MiB/s | Video calls, editing, or heavy disk workloads |
-| Smart | 64 MiB/s active, 160 MiB/s after 90s idle | Everyday background backups |
-| High | 320 MiB/s | Initial full backups or bulk copies while idle |
+| **Light** | Up to 16 MiB/s | Video calls, editing, or heavy disk workloads |
+| **Smart (Default)** | 64 MiB/s active, 160 MiB/s after 90s idle | Everyday quiet background backups |
+| **Fast** | Up to 320 MiB/s | Initial full backups or bulk copies while idle |
 
-Throughput automatically throttles when system memory or CPU is under pressure. See [Benchmarks & Reproduction](docs/benchmarks.md) for details.
+- **Resumable large-file transfers**: Files 64 MiB and larger flush checkpoints every 64 MiB; interrupted runs verify the written prefix SHA-256 before resuming, and incomplete checkpoints never appear in the timeline.
+- **Staggered integrity verification**: Newly stored payloads are read back for SHA-256 verification and recorded in the SQLite `verified` cache. Subsequent incremental reuses skip redundant disk reads while staggering periodic spot rechecks over 7–28 days. Right-click any snapshot in the timeline anytime to run a full read-only SHA-256 verification.
+- See [Benchmarks & Reproduction (Chinese)](docs/benchmarks.md) for measured throughput and reproduction scripts.
 
-## Space Management
+## Space Management & Migration
 
-Set **Space Quota** in GiB (decimals allowed; `0` means unlimited). Pruning runs only when a new backup commits:
+- **Storage Cap (GiB)**: `0` means unlimited; decimals supported (min `0.001` GiB). Pruning runs when a new backup commits, removing the oldest snapshots first while retaining shared file objects still referenced by newer snapshots. If even a single full snapshot cannot fit, the run stops without deleting history. Keep extra free disk space for staging, checkpoints, and SQLite WAL logs.
+- **Repository Migration**: Running low on space on your backup drive? Click **Migrate…** in Settings and select an empty NTFS folder on a new drive. ReFilesForWindows verifies and copies all objects, NTFS streams, and issue logs, rebuilds and checks the destination SQLite index, switches settings automatically, and **retains the original folder** until you verify everything yourself.
 
-| Scenario | Behavior |
-| --- | --- |
-| A single snapshot alone exceeds the quota | Rejects the current run and preserves all existing history |
-| Cumulative usage exceeds the quota | Permanently prunes oldest snapshots until within quota |
-| Shared files referenced by newer snapshots | Retained on disk until the last referencing snapshot expires |
+## FAQ
 
-> **Keep extra free disk space.** The quota tracks logical repository size (stored objects, SQLite pages, and recovery logs). Temporary staging, resume checkpoints, and SQLite WAL files require additional free space on the backup drive.
+<details>
+<summary><strong>1. Why can a "0 new" backup occasionally take a few seconds?</strong></summary>
 
-## Data Safety & Limitations
+Routine runs scan source folders to check NTFS file identity, size, and timestamps, skipping disk reads for unchanged historical objects that have a valid SQLite verification record. To detect silent drive corruption, SHA-256 rechecks of stored objects are staggered over 7–28 days—when a batch expires, that round takes a few extra seconds before returning to near-instant speed.
+</details>
 
-- Backups are stored unencrypted on local NTFS storage. Protect the backup drive with OS permissions or BitLocker/disk encryption, and keep an independent copy for critical data.
-- Supports NTFS alternate data streams (including `Zone.Identifier`); restore files with streams to an NTFS destination.
-- **Single-file fault isolation**: Exclusively locked, permission-denied, or continuously written files are retried briefly; if still unreadable, previously backed-up files retain their last valid historical version (protected from deletion and quota pruning), and brand-new unreadable files are skipped and recorded in SQLite (`issues.jsonl` + `issues` table, preserved across index rebuilds). Whole-directory read failures, corrupted historical objects, disconnected backup drives, or out-of-space errors always abort and roll back the round.
-- Timeline dots show **green** (complete success) or **orange** (partial update). Open **Logs** to view all runs—including **red** failure records saved locally (`%LOCALAPPDATA%\TimeBackup\runs-v3.jsonl`) so failure reasons remain accessible even when the backup drive is disconnected.
-- **Optional native VSS**: Off by default. Uses native `vssapi.dll` non-persistent shadow copy sets (released automatically on completion or abort) and requires running as Administrator. VSS cannot capture unsaved data that exists only in application memory.
-- Designed for file and folder recovery, not bare-metal OS imaging. Never manually edit or delete files inside the backup repository directory.
-- See [User & Technical Guide (Chinese)](docs/guide.md) for full storage format and SQLite index recovery details.
+<details>
+<summary><strong>2. Does removing a source folder, upgrading, or uninstalling delete my backups?</strong></summary>
+
+**No.** Removing a source only stops future backups while keeping earlier snapshots intact. Upgrading or uninstalling removes only program binaries and startup entries, never your backup repository. Before upgrading, wait for active tasks to finish and exit the tray icon.
+</details>
+
+<details>
+<summary><strong>3. What should I know when upgrading from 0.6.3 or 0.7.0 / 0.8.0?</strong></summary>
+
+Exit the previous tray instance first. Upgrades from `0.7.0` / `0.8.0` carry over your plan and repository seamlessly. Upgrading from `0.6.3` triggers a one-time SQLite schema upgrade to version 5 (allow extra free space and use `0.7.0+` afterwards).
+</details>
+
+<details>
+<summary><strong>4. Why are local NTFS drives required (no network shares or cloud placeholders)?</strong></summary>
+
+ReFilesForWindows relies on NTFS file identity (`VolumeSerial + FileId + ChangeTime`), hard-link checkpoint commits, reparse-point safety boundaries, and NTFS alternate data streams (`Zone.Identifier`) for tamper-resistant incremental verification. Backups are stored unencrypted; protect your backup drive with OS permissions or BitLocker.
+</details>
 
 ## Build & Package from Source
 
-Install [.NET 10 SDK x64](https://dotnet.microsoft.com/download/dotnet/10.0) and [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) on Windows. The first self-contained build downloads Microsoft's official .NET 10 Windows runtime packs from `nuget.org` and caches them locally.
+Install [.NET 10 SDK x64](https://dotnet.microsoft.com/download/dotnet/10.0) and [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) on Windows. The first self-contained publish downloads Microsoft's official .NET 10 Windows runtime packs from `nuget.org` and caches them locally.
 
 ```powershell
 git clone https://github.com/Echo65213/ReFilesForWindows.git
 cd ReFilesForWindows
 
-# 1. Build & package the Portable Single-File Edition (default, self-contained .NET 10)
+# 1. Build & package Portable Single-File Edition (self-contained .NET 10)
 ./build.ps1
 
 # 2. Run all regression tests and also build the Windows Installer (requires Inno Setup 6)
 winget install JRSoftware.InnoSetup
 ./build.ps1 -Test -Installer
 
-# 3. Launch the portable executable directly
-./artifacts/ReFilesForWindows-0.9.5-免安装版.exe
+# 3. Compile and run isolated regression tests only
+dotnet build WindowsTimeMachine.slnx -c Release
+dotnet tests/bin/Release/net10.0-windows/Tests.dll
 ```
 
-- **Portable Single-File Edition**: `artifacts/ReFilesForWindows-0.9.5-免安装版.exe` — self-contained single executable for Windows 10 (1809+) / 11 x64, no .NET runtime installation required. Exit any running tray instance before overwriting with a newer build.
-- **Standard Installer**: `artifacts/ReFilesForWindows-0.9.5-安装版.exe` — built with [Inno Setup 6](installer/ReFilesForWindows.iss); bundles .NET 10, supports custom install directory, desktop & Start Menu shortcuts, standard Windows uninstall (preserving user backups and cleaning startup entries), and automatically stops running tray instances during upgrade/uninstall. Every GitHub push also runs the full regression suite and uploads both packages as GitHub Actions artifacts.
-- To build a tiny (~1 MB) framework-dependent executable when `.NET 10 Desktop Runtime x64` is already installed, run `./build.ps1 -FrameworkDependent`.
-- Uses Windows' built-in `winsqlite3.dll` with zero third-party NuGet package dependencies.
+- Run `./build.ps1 -FrameworkDependent` to build a ~1 MB executable when `.NET 10 Desktop Runtime x64` is already installed.
+- Uses Windows' built-in `winsqlite3.dll` with **zero third-party NuGet dependencies**.
+
+### Project Structure
+
+| Path | Responsibility |
+| --- | --- |
+| `Core/` | Backup engine (`Engine.cs`, `LargeFiles.cs`, `NamedStreams.cs`, `Preview.cs`, `ShadowSet.cs`, `Migration.cs`), SQLite catalog & search (`DirectoryIndex.cs`, `HistorySearch.cs`, `Retention.cs`), NTFS identity/exclusions/locking (`Storage.cs`, `TemporaryTree.cs`), and localization (`Localization.cs`) |
+| `src/` | WPF main window (`MainWindow`), tray & scheduler (`Program.cs`), settings & exclusion editor (`SettingsDialog`, `ExcludesDialog`), global search (`SearchDialog`), logs (`LogWindow`), built-in help (`HelpWindow`), shared theme & pixel scrolling (`ThemeManager.cs`, `ThemeResources.xaml`, `SmoothScroll.cs`) |
+| `tests/` & `bench/` | Isolated temp-directory regression suite (149 automated checks) and large-file benchmark harness |
+| `installer/` | Bilingual (EN / ZH-CN) Inno Setup 6 installer script |
 
 ## Documentation
 
-- [User & Technical Guide (Chinese)](docs/guide.md)
+- [Project Optimization Log (Chinese — Full Milestone History)](docs/optimization-log.md)
+- [Technical & Operations Guide (Chinese)](docs/guide.md)
 - [Benchmarks & Reproduction (Chinese)](docs/benchmarks.md)
 - [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)
 

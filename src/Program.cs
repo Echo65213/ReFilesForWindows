@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,13 +17,18 @@ using static TimeBackup.L10n;
 
 namespace TimeBackup;
 
-sealed class Program : Application
+sealed partial class Program : Application
 {
+    [GeneratedRegex(@"^(\d+(?:\.\d+)?)%")]
+    private static partial Regex PercentRegex();
+    [DllImport("kernel32.dll")]
+    static extern bool SetProcessWorkingSetSize(IntPtr proc,IntPtr min,IntPtr max);
     public Plan? Plan;
     public volatile bool Paused;
     public bool Busy=>cancel!=null;
     public string? ActiveTask {get;private set;}
     public bool IsScheduledBackup {get;private set;}
+    public bool QuietTask {get;private set;}
     public double? ProgressPercent {get;private set;}
     public string Message="";
     public event Action? Changed;
@@ -34,13 +40,12 @@ sealed class Program : Application
     DateTime due;
     bool exiting;
     int failures;
-    string idleStatusKey="unconfigured";
+    string? configError;
     static string Settings=>Path.Combine(Home,"settings-v3.json");
     static string PauseFile=>Path.Combine(Home,"paused-v3");
     static string VssTipDismissFile=>Path.Combine(Home,"vss-tip-dismissed-v3");
     public bool VssTipDismissed {get;private set;}
     public string? PendingNotice {get;set;}
-    static readonly Regex PercentRegex=new(@"^(\d+(?:\.\d+)?)%",RegexOptions.Compiled);
     const string RunKeyPath=@"Software\Microsoft\Windows\CurrentVersion\Run";
     const string RunValueName="ReFilesForWindows";
     const string LegacyRunValueName="ReFilesForWindowns";
@@ -78,40 +83,29 @@ sealed class Program : Application
         instanceGate.Dispose();
         instanceGate=null;
     }
-    string DescribeSchedule()
+    public string ScheduleStatus
     {
-        if(Plan==null)return T("请先在设置中添加来源和备份位置","Open Settings to add source folders and a backup location");
-        if(Paused)return T("自动备份已暂停","Automatic backup paused");
-        return Plan.Minutes switch{
-            0=>T("当前为手动备份模式","Manual backup mode"),
-            15=>T("自动备份已开启 · 每 15 分钟","Auto backup active · Every 15 min"),
-            30=>T("自动备份已开启 · 每 30 分钟","Auto backup active · Every 30 min"),
-            60=>T("自动备份已开启 · 每小时","Auto backup active · Hourly"),
-            1440=>T($"自动备份已开启 · 每天 {Plan.Hour:00}:00",$"Auto backup active · Daily at {Plan.Hour:00}:00"),
-            _=>T("自动备份已开启","Auto backup active")
-        };
+        get{
+            if(Plan==null&&!string.IsNullOrEmpty(configError))return T("配置未加载：","Failed to load settings: ")+configError;
+            if(Plan==null)return T("请先在设置中添加来源和备份位置","Open Settings to add source folders and a backup location");
+            if(Paused)return T("自动备份已暂停","Automatic backup paused");
+            return Plan.Minutes switch{
+                0=>T("当前为手动备份模式","Manual backup mode"),
+                15=>T("自动备份已开启 · 每 15 分钟","Auto backup active · Every 15 min"),
+                30=>T("自动备份已开启 · 每 30 分钟","Auto backup active · Every 30 min"),
+                60=>T("自动备份已开启 · 每小时","Auto backup active · Hourly"),
+                1440=>T($"自动备份已开启 · 每天 {Plan.Hour:00}:00",$"Auto backup active · Daily at {Plan.Hour:00}:00"),
+                _=>T("自动备份已开启","Auto backup active")
+            };
+        }
     }
-    void SetIdleStatus(string key)
-    {
-        idleStatusKey=key;
-        Message=key switch{
-            "loaded"=>DescribeSchedule(),
-            "saved"=>T("设置已保存","Settings saved"),
-            _=>T("请先在设置中添加来源和备份位置","Open Settings to add source folders and a backup location")
-        };
-    }
-    void OnLanguageChanged()
-    {
-        if(!Busy&&idleStatusKey.Length>0)SetIdleStatus(idleStatusKey);
-        Changed?.Invoke();
-    }
+    void OnLanguageChanged()=>Changed?.Invoke();
     void Start(bool background,bool enableVss)
     {
         L10n.Load(Home);
         ThemeManager.Initialize(Home);
         VssTipDismissed=File.Exists(VssTipDismissFile);
         _=Task.Run(Engine.CleanPreviews);
-        SetIdleStatus("unconfigured");
         L10n.LanguageChanged+=OnLanguageChanged;
         var menu=new Forms.ContextMenuStrip();
         var openItem=menu.Items.Add("",null,(_,_)=>ShowWindow());
@@ -154,12 +148,11 @@ sealed class Program : Application
                     PendingNotice=T("已以管理员身份启用卷影快照（VSS）","Windows Volume Shadow Copy (VSS) enabled with Administrator privileges");
                 }
                 if(Plan.Login)TrySyncStartup(true,Plan.UseVss);
-                SetIdleStatus("loaded");
                 Schedule();
             }else if(enableVss&&ShadowSet.IsElevated){
                 PendingNotice=T("已以管理员身份运行，前往「设置」即可默认启用卷影快照（VSS）","Running as Administrator; VSS will be pre-enabled when you open Settings");
             }
-        }catch(Exception e){Plan=null;idleStatusKey="";Message=T("配置未加载：","Failed to load settings: ")+e.Message;background=false;}
+        }catch(Exception e){Plan=null;configError=e.Message;background=false;}
         if(!background)ShowWindow();
     }
     public void DismissVssTip()
@@ -276,12 +269,23 @@ sealed class Program : Application
             return false;
         }
     }
+    void TrimMemoryIfBackground()
+    {
+        if(exiting||window!=null||Busy)return;
+        _=Task.Run(()=>{
+            GC.Collect(GC.MaxGeneration,GCCollectionMode.Optimized,blocking:false);
+            try{
+                using var proc=Process.GetCurrentProcess();
+                SetProcessWorkingSetSize(proc.Handle,(IntPtr)(-1),(IntPtr)(-1));
+            }catch{}
+        });
+    }
     void ShowWindow()
     {
         if(exiting)return;
         if(window==null){
             window=new MainWindow(this);
-            window.Closed+=(_,_)=>window=null;
+            window.Closed+=(_,_)=>{window=null;TrimMemoryIfBackground();};
             window.Show();
         }
         if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;
@@ -291,11 +295,15 @@ sealed class Program : Application
     {
         Directory.CreateDirectory(Home);
         Save(Settings,p);
-        Plan=p; failures=0;
-        SetIdleStatus("saved");
+        Plan=p; failures=0; configError=null;
         Schedule();
         try{SyncStartup(p.Login,p.UseVss);}
-        catch(Exception ex){idleStatusKey="";Message+=T("，登录自启设置失败：",". Failed to update startup entry: ")+ex.Message;}
+        catch(Exception ex){
+            var warn=T("设置已保存，但登录自启设置失败：","Settings saved, but failed to update startup entry: ")+ex.Message;
+            if(window!=null)MessageBox.Show(window,warn,"ReFilesForWindows",MessageBoxButton.OK,MessageBoxImage.Warning);
+            else MessageBox.Show(warn,"ReFilesForWindows",MessageBoxButton.OK,MessageBoxImage.Warning);
+        }
+        Changed?.Invoke();
     }
     public void TogglePause()
     {
@@ -304,16 +312,18 @@ sealed class Program : Application
             if(Paused)File.Delete(PauseFile);else File.WriteAllText(PauseFile,"1");
             Paused=!Paused;
             if(Paused)alarm.Stop();else Schedule();
-            if(!Busy&&idleStatusKey is "loaded" or "saved")SetIdleStatus("loaded");
             Changed?.Invoke();
         }catch(Exception ex){MessageBox.Show(ex.Message);}
     }
-    public string Mode=>Paused
-        ?(Busy?T($"已暂停（{ActiveTask??"任务"}）",$"Paused ({ActiveTask??"task"})"):T("已暂停","Paused"))
-        :Busy?T($"正在执行{ActiveTask??"任务"}…",$"Running {ActiveTask??"task"}…")
+    public string IdleMode=>Paused
+        ?T("已暂停","Paused")
         :Plan==null?T("未配置","Not configured")
         :Plan.Minutes==0?T("手动备份","Manual only")
         :T("下次备份 ","Next backup ")+due.ToString("MM/dd HH:mm");
+    public string Mode=>Paused
+        ?(Busy?T($"已暂停（{ActiveTask??"任务"}）",$"Paused ({ActiveTask??"task"})"):T("已暂停","Paused"))
+        :Busy?T($"正在执行{ActiveTask??"任务"}…",$"Running {ActiveTask??"task"}…")
+        :IdleMode;
     void OnPowerModeChanged(object sender,PowerModeChangedEventArgs e)
     {
         if(e.Mode!=PowerModes.Resume)return;
@@ -346,7 +356,7 @@ sealed class Program : Application
         alarm.Interval=due-now;
         alarm.Start();
     }
-    public void Cancel(){cancel?.Cancel();idleStatusKey="";Message=T("正在取消…","Cancelling…");Changed?.Invoke();}
+    public void Cancel(){cancel?.Cancel();Message=T("正在取消…","Cancelling…");Changed?.Invoke();}
     static void TryRecordRun(RunRecord record)
     {
         try{RecordRun(record);}catch{}
@@ -474,7 +484,7 @@ sealed class Program : Application
             }
         });
     }
-    public async void Execute(Func<Engine,string> job,string? taskName=null,bool backup=false,bool scheduled=false,string? copyDestination=null,bool notifyBackup=false,Action<Engine,string>? onBackupDone=null,Window? dialogOwner=null)
+    public async void Execute(Func<Engine,string> job,string? taskName=null,bool backup=false,bool scheduled=false,string? copyDestination=null,bool notifyBackup=false,Action<Engine,string>? onBackupDone=null,Window? dialogOwner=null,bool quiet=false)
     {
         if(Busy||Paused)return;
         string activeName=taskName??T("任务","task");
@@ -482,13 +492,13 @@ sealed class Program : Application
         cancel=new();
         ActiveTask=activeName;
         IsScheduledBackup=backup&&scheduled;
+        QuietTask=quiet;
         ProgressPercent=null;
-        idleStatusKey="";
         Message=T($"正在准备{activeName}…",$"Preparing {activeName}…");
         Changed?.Invoke();
         var progress=new Progress<string>(name=>{
             if(!Busy)return;
-            var m=PercentRegex.Match(name);
+            var m=PercentRegex().Match(name);
             ProgressPercent=m.Success&&double.TryParse(m.Groups[1].Value,CultureInfo.InvariantCulture,out var pct)?Math.Clamp(pct,0,100):null;
             Message=name;
             Changed?.Invoke();
@@ -514,9 +524,10 @@ sealed class Program : Application
             cancel.Dispose();cancel=null;
             ActiveTask=null;
             IsScheduledBackup=false;
+            QuietTask=false;
             ProgressPercent=null;
             if(exiting)Shutdown();
-            else {Schedule(!backup);Changed?.Invoke();if(backup)window?.LoadHistory();}
+            else {Schedule(!backup);Changed?.Invoke();if(backup)window?.LoadHistory();TrimMemoryIfBackground();}
         }
         if(succeeded&&!exiting){
             var owner=ResolveOwner();

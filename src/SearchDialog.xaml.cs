@@ -29,7 +29,7 @@ partial class SearchDialog : Window
     bool syncingSources,trackingTask;
     string searchStatus="";
     CancellationTokenSource? query;
-    public bool LocateRequested {get;private set;}
+    public SearchHit? LocateTarget {get;private set;}
     public SearchHit? Selected=>Results.SelectedItem as SearchHit;
 
     internal SearchDialog(Program app,Plan plan,(Source Source,bool Stopped)[] sources,string text,Action<SearchHit,Window> onOpen,Action<SearchHit,Window> onCopy)
@@ -52,6 +52,7 @@ partial class SearchDialog : Window
         };
         Closed+=(_,_)=>{
             query?.Cancel();
+            Results.ItemsSource=null;
             app.Changed-=OnAppChanged;
             L10n.LanguageChanged-=OnLanguageChanged;
         };
@@ -66,15 +67,11 @@ partial class SearchDialog : Window
             SourceFilter.ItemsSource=items;
             SourceFilter.SelectedItem=selected==null
                 ?items[0]
-                :items.FirstOrDefault(x=>x.Source!=null&&SameSource(x.Source,selected))??items[0];
+                :items.FirstOrDefault(x=>x.Source!=null&&Storage.SameSource(x.Source,selected))??items[0];
         }finally{
             syncingSources=false;
         }
     }
-
-    static bool SameSource(Source a,Source b)=>
-        (!string.IsNullOrEmpty(a.Identity)&&!string.IsNullOrEmpty(b.Identity)&&a.Identity==b.Identity)||
-        string.Equals(a.Path,b.Path,StringComparison.OrdinalIgnoreCase);
 
     void OnLanguageChanged()
     {
@@ -91,7 +88,7 @@ partial class SearchDialog : Window
                 Status.Text=app.Message;
             }else{
                 trackingTask=false;
-                Status.Text=string.IsNullOrEmpty(app.Message)?searchStatus:app.Message;
+                Status.Text=searchStatus;
             }
         }
     }
@@ -161,8 +158,8 @@ partial class SearchDialog : Window
 
     void LocateClick(object sender,RoutedEventArgs e)
     {
-        if(Selected==null)return;
-        LocateRequested=true;
+        if(Selected is not SearchHit hit)return;
+        LocateTarget=hit;
         DialogResult=true;
     }
 

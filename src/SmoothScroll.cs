@@ -18,11 +18,14 @@ public static class SmoothScroll
     public static bool GetEnable(DependencyObject obj)=>(bool)obj.GetValue(EnableProperty);
     public static void SetEnable(DependencyObject obj,bool value)=>obj.SetValue(EnableProperty,value);
 
+    static readonly DependencyProperty CachedViewerProperty=DependencyProperty.RegisterAttached(
+        "CachedViewer",typeof(WeakReference<ScrollViewer>),typeof(SmoothScroll));
+
     static void OnEnableChanged(DependencyObject d,DependencyPropertyChangedEventArgs e)
     {
         if(d is not UIElement el)return;
         if((bool)e.NewValue)el.PreviewMouseWheel+=OnPreviewMouseWheel;
-        else el.PreviewMouseWheel-=OnPreviewMouseWheel;
+        else {el.PreviewMouseWheel-=OnPreviewMouseWheel;el.ClearValue(CachedViewerProperty);}
     }
 
     static ScrollViewer? FindScrollViewer(DependencyObject root)
@@ -36,10 +39,19 @@ public static class SmoothScroll
         return null;
     }
 
+    static ScrollViewer? ResolveScrollViewer(DependencyObject d)
+    {
+        if(d.GetValue(CachedViewerProperty) is WeakReference<ScrollViewer> weak&&weak.TryGetTarget(out var cached)&&cached.IsLoaded)
+            return cached;
+        var found=FindScrollViewer(d);
+        if(found!=null)d.SetValue(CachedViewerProperty,new WeakReference<ScrollViewer>(found));
+        return found;
+    }
+
     static void OnPreviewMouseWheel(object sender,MouseWheelEventArgs e)
     {
         if(e.Handled||Keyboard.Modifiers!=ModifierKeys.None||sender is not DependencyObject d)return;
-        if(FindScrollViewer(d) is not ScrollViewer sv||sv.ScrollableHeight<=0)return;
+        if(ResolveScrollViewer(d) is not ScrollViewer sv||sv.ScrollableHeight<=0)return;
 
         // Standard mouse wheel detent (120) moves ~70 px (approx. 2 file rows) immediately.
         // High-resolution precision touchpads send small deltas and move proportionally.

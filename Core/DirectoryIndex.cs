@@ -381,17 +381,22 @@ internal sealed partial class DirectoryIndex : IDisposable
         }finally{sqlite3_finalize(stmt);}
         return list.ToArray();
     }
-    public IEnumerable<Entry> Children(string id,string parent,CancellationToken ct,int skip=0,int limit=-1,string filter="",int sort=0,bool descending=false)
+    static (string Order,string Match) BuildChildClauses(int sort,bool descending,string filter)
     {
-        long at=Number("SELECT seq FROM snapshots WHERE id=?",id);
-        using var stop=ct.Register(()=>sqlite3_interrupt(db));
         string direction=descending?"DESC":"ASC";
         string order=sort switch{
             1=>"modified "+direction+", folded,name",
             2=>"size "+direction+", folded,name",
             _=>descending?"folded DESC,name DESC":"folded,name"
         };
-        string match=filter.Length==0?"":" AND instr(folded,?)>0";
+        return (order,filter.Length==0?"":" AND instr(folded,?)>0");
+    }
+
+    public IEnumerable<Entry> Children(string id,string parent,CancellationToken ct,int skip=0,int limit=-1,string filter="",int sort=0,bool descending=false)
+    {
+        long at=Number("SELECT seq FROM snapshots WHERE id=?",id);
+        using var stop=ct.Register(()=>sqlite3_interrupt(db));
+        var (order,match)=BuildChildClauses(sort,descending,filter);
         object[] args=filter.Length==0?[parent,at,at,limit,skip]:[parent,at,at,filter.ToUpperInvariant(),limit,skip];
         var stmt=Bind($"""
             SELECT entry FROM versions WHERE parent=? AND born<=? AND (ended IS NULL OR ended>?){match}
@@ -411,13 +416,7 @@ internal sealed partial class DirectoryIndex : IDisposable
     {
         long at=Number("SELECT seq FROM snapshots WHERE id=?",id);
         using var stop=ct.Register(()=>sqlite3_interrupt(db));
-        string direction=descending?"DESC":"ASC";
-        string order=sort switch{
-            1=>"modified "+direction+", folded,name",
-            2=>"size "+direction+", folded,name",
-            _=>descending?"folded DESC,name DESC":"folded,name"
-        };
-        string match=filter.Length==0?"":" AND instr(folded,?)>0";
+        var (order,match)=BuildChildClauses(sort,descending,filter);
         object[] args=filter.Length==0?[parent,at,at]:[parent,at,at,filter.ToUpperInvariant()];
         var stmt=Bind($"""
             SELECT name FROM versions WHERE parent=? AND born<=? AND (ended IS NULL OR ended>?){match}
@@ -480,7 +479,7 @@ internal sealed partial class DirectoryIndex : IDisposable
         if(delta.Item is Entry e){
             if(Name(e.Name)!=delta.Name)throw new IOException(L10n.T("版本记录名称不匹配","Version record name mismatch"));
             Run("INSERT INTO versions(parent,name,born,folder,entry,bytes,log_bytes,modified,size,folded) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                delta.Parent,delta.Name,seq,e.Folder?1:0,JsonSerializer.Serialize(e),checked(e.Length+(e.Streams?.Sum(x=>x.Length)??0)),encoded==0?JsonSerializer.SerializeToUtf8Bytes(delta).Length+Environment.NewLine.Length:encoded,
+                delta.Parent,delta.Name,seq,e.Folder?1:0,JsonSerializer.Serialize(e),checked(e.Length+StreamsLength(e.Streams)),encoded==0?JsonSerializer.SerializeToUtf8Bytes(delta).Length+Environment.NewLine.Length:encoded,
                 e.Modified.Ticks,e.Length,e.Name.ToUpperInvariant());
             if(e.Folder&&e.Index.Length>0&&folderParents!=null)folderParents[e.Index]=(delta.Parent,delta.Name);
         }

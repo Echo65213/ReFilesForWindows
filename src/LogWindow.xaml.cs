@@ -154,7 +154,8 @@ partial class LogWindow : Window
             var items=Engine.Entries(Root(plan,s.Id),Engine.Top(s)).ToArray();
             engine.Export(plan,s,[],items,null);
             return T($"时间点 {s.Label} 完整性检查通过",$"Snapshot {s.Label} integrity check passed");
-        },taskName:T("完整性检查","Integrity check"));
+        },taskName:T("完整性检查","Integrity check"),dialogOwner:this,onBackupDone:(_,msg)=>
+            MessageBox.Show(this,msg,T("完整性检查","Integrity Check"),MessageBoxButton.OK,MessageBoxImage.Information));
     }
     async void RunSelected(object sender,SelectionChangedEventArgs e)
     {

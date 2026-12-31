@@ -39,6 +39,7 @@ partial class HelpWindow : Window
                 HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
                 Content=stack
             };
+            SmoothScroll.SetEnable(scroll,true);
             Topics.Items.Add(new TabItem{Header=header,Content=scroll});
         }
 
@@ -121,6 +122,24 @@ partial class HelpWindow : Window
                 (T("文件被占用、异常日志与 VSS","Locked files, issue logs, and VSS"),
                  T("单个文件被独占占用、权限不足或持续写入时，程序会自动短暂重试；仍无法读取时，已有历史版本的文件会沿用上次有效版本（绝不会误判为删除，也不会被配额清理误删），没有历史版本的新文件会跳过并记录。若目录无法读取、历史对象损坏或目标盘异常，整轮仍会停止以防漏备。时间轴绿点表示完整成功，橙点表示部分文件未更新，可在主窗口点击「异常日志」或「查看异常详情」查看明细（备份盘断开时仍可查看本机失败日志）。如需备份正在使用的文件，可在设置右侧开启「启用 Windows 卷影快照（VSS）」（默认关闭，需右键以管理员身份运行）。",
                    "If an individual file is exclusively locked, unreadable, or continuously changing, ReFilesForWindows briefly retries and then isolates it: previously backed-up files carry forward their last valid version (never misclassified as deleted or prematurely pruned), while brand-new unreadable files are skipped and logged. Unreadable folders, corrupted historical objects, or destination errors still abort the round to prevent silent omissions. Green dots indicate full success and orange dots indicate partial updates; open Logs & Issues to inspect details (local failure logs remain readable even when the backup drive is offline). To back up files currently in use, enable optional Windows Volume Shadow Copy (VSS) in Settings (off by default, requires Administrator)."))
+            ]);
+
+        AddTopic(
+            T("快捷键与技巧","Shortcuts & Tips"),
+            T("高效操作、主题外观与常见问题","Keyboard shortcuts, appearance, migration, and FAQ"),
+            [
+                (T("常用快捷键","Keyboard shortcuts"),
+                 T("• Ctrl + K 或 Ctrl + Shift + F：聚焦顶部全局搜索框\n• Ctrl + F：聚焦当前目录筛选框\n• F5：刷新历史时间轴与磁盘占用\n• F1：打开使用帮助\n• Space（空格键）：勾选 / 取消勾选当前高亮行\n• Enter：双击同效，进入文件夹或打开只读预览\n• Alt + ← / Backspace / 鼠标后退键：返回上一级目录\n• Delete：在「备份设置」或「编辑排除规则」列表中移除选中项\n• Esc：关闭帮助、日志或排除规则窗口",
+                   "• Ctrl + K or Ctrl + Shift + F: Focus the Global Search bar\n• Ctrl + F: Focus the current-folder Filter box\n• F5: Refresh timeline and disk usage\n• F1: Open Help\n• Space: Check / uncheck the highlighted row\n• Enter: Enter folder or open verified read-only preview\n• Alt + ← / Backspace / Mouse Back: Navigate up one level\n• Delete: Remove selected items in Settings or Exclusion Rules\n• Esc: Close Help, Logs, or Exclusion Rules")),
+                (T("深色模式与中英双语","Dark Mode & bilingual UI"),
+                 T("程序默认自动跟随 Windows 系统外观与语言。在「设置」中可随时切换「跟随系统 / 浅色 / 深色」主题与「跟随系统 / 简体中文 / English」语言，标题栏、列表与所有弹窗均会立即生效，无需重启。",
+                   "By default, ReFilesForWindows follows your Windows theme and UI language. Switch anytime in Settings between System / Light / Dark and Auto / Simplified Chinese / English—title bars, lists, and all dialogs update immediately without restarting.")),
+                (T("仓库迁移与容量升级","Repository migration"),
+                 T("当旧备份盘空间不足时，打开「设置」并点击备份位置右侧的「迁移到…」，选择新硬盘上的专用 NTFS 空目录即可。程序会校验所有历史文件、NTFS 命名流与异常日志并重建目标索引，完成后自动切换到新位置，且安全保留原仓库供复核。",
+                   "Outgrowing your backup drive? Open Settings, click \"Migrate…\" next to the Backup Location, and pick an empty NTFS folder on the new drive. Every historical object, NTFS stream, and issue log is verified and re-indexed before switching over, while the original folder stays untouched.")),
+                (T("为什么有时「新增 0」也会花几秒钟？","Why can an \"0 new\" run occasionally take a few seconds?"),
+                 T("日常增量复用会核对 NTFS 文件身份与修改元数据，并借助 SQLite 校验缓存避免重复读取全部历史文件。为防止备份盘静默坏道，程序会把历史对象的 SHA-256 抽检自动分散在 7 至 28 天内的备份中；若同时命中一批到期复核对象，耗时略长属正常现象，复核完成后下轮即恢复秒级完成。",
+                   "Routine incremental reuse compares NTFS file identity and metadata while using the SQLite verification cache to skip redundant reads. To catch silent disk corruption, SHA-256 rechecks of stored objects are staggered over 7 to 28 days; when a batch comes due, that run may take a few extra seconds before returning to near-instant speed."))
             ]);
 
         Topics.SelectedIndex=selected<Topics.Items.Count?selected:0;
