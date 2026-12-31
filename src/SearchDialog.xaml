@@ -55,12 +55,13 @@
   <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
    <Button x:Name="CloseButton" DockPanel.Dock="Right" IsCancel="True" Padding="14,6" Margin="8,0,0,0"/>
    <Button DockPanel.Dock="Right" x:Name="CopyHit" Background="#0067C0" BorderBrush="#0067C0" Foreground="White" Padding="16,6" IsEnabled="False" Click="Choose"/>
+   <Button DockPanel.Dock="Right" x:Name="OpenHit" Padding="12,6" Margin="0,0,8,0" IsEnabled="False" Click="OpenClick"/>
    <Button DockPanel.Dock="Right" x:Name="Next" Padding="9,5" Margin="6,0,18,0" IsEnabled="False" Click="NextClick"/>
    <Button DockPanel.Dock="Right" x:Name="Prev" Padding="9,5" IsEnabled="False" Click="PrevClick"/>
    <TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#526579"/>
   </DockPanel>
   <TextBox DockPanel.Dock="Bottom" IsReadOnly="True" Text="{Binding SelectedItem.FullPath,ElementName=Results,Mode=OneWay}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" MaxHeight="65" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Background="Transparent" BorderThickness="0" Padding="2,4" Margin="0,8,0,0"/>
-  <DataGrid x:Name="Results" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
+  <DataGrid x:Name="Results" PreviewKeyDown="ResultKey" PreviewMouseDoubleClick="ResultDoubleClick" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
     GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EDF1F6" RowHeight="38" ColumnHeaderHeight="36" CanUserSortColumns="False"
     BorderBrush="#D5DCE5" Background="White" RowBackground="White" SelectionChanged="SelectionChanged">
    <DataGrid.Resources>

@@ -208,14 +208,14 @@
  <ListBox x:Name="Files" SelectionMode="Multiple" SelectionChanged="FileChanged" KeyDown="FileKey" PreviewMouseRightButtonDown="FilesRightClick">
   <ListBox.ContextMenu>
    <ContextMenu Opened="FileMenuOpened">
-    <MenuItem x:Name="MenuOpenFolder" Header="打开文件夹" Click="MenuOpenFolderClick"/>
+    <MenuItem x:Name="MenuOpen" Header="打开" Click="MenuOpenClick"/>
     <MenuItem x:Name="MenuCopySelected" Header="复制到…" Click="CopyClick"/>
     <Separator/>
     <MenuItem x:Name="MenuCopyName" Header="复制名称" Click="MenuCopyNameClick"/>
    </ContextMenu>
   </ListBox.ContextMenu>
  <ListBox.ItemTemplate><DataTemplate>
- <Grid>
+ <Grid Background="Transparent" PreviewMouseLeftButtonDown="FileRowClick">
  <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition/><ColumnDefinition Width="138"/><ColumnDefinition Width="80"/></Grid.ColumnDefinitions>
  <CheckBox VerticalAlignment="Center" Focusable="False" IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem},Mode=TwoWay}"/>
  <DockPanel Grid.Column="1" MouseLeftButtonDown="OpenFolder">

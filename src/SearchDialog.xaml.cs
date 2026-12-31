@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using static TimeBackup.L10n;
 
 namespace TimeBackup;
@@ -13,6 +14,7 @@ partial class SearchDialog : Window
     readonly Plan plan;
     int page;
     CancellationTokenSource? query;
+    public bool OpenRequested {get;private set;}
     public SearchHit? Selected=>Results.SelectedItem as SearchHit;
 
     internal SearchDialog(Plan plan,string text)
@@ -32,6 +34,7 @@ partial class SearchDialog : Window
         Exact.Content=T("完整文件名匹配","Exact filename");
         Keyword.Tag=T("输入文件名关键词，按回车搜索…","Type filename keyword and press Enter…");
         CloseButton.Content=T("关闭","Close");
+        OpenHit.Content=T("打开","Open");
         CopyHit.Content=T("复制到…","Copy to…");
         Prev.Content=T("上一页","Prev");
         Next.Content=T("下一页","Next");
@@ -52,7 +55,27 @@ partial class SearchDialog : Window
     void FindClick(object sender,RoutedEventArgs e)=>Find(0);
     void NextClick(object sender,RoutedEventArgs e)=>Find(page+1);
     void PrevClick(object sender,RoutedEventArgs e)=>Find(page-1);
-    void SelectionChanged(object sender,SelectionChangedEventArgs e)=>CopyHit.IsEnabled=Selected!=null;
+    void SelectionChanged(object sender,SelectionChangedEventArgs e)=>OpenHit.IsEnabled=CopyHit.IsEnabled=Selected!=null;
+    void OpenClick(object sender,RoutedEventArgs e)
+    {
+        if(Selected==null)return;
+        OpenRequested=true;
+        DialogResult=true;
+    }
+    void ResultKey(object sender,KeyEventArgs e)
+    {
+        if(e.Key!=Key.Enter)return;
+        e.Handled=true;
+        if(!e.IsRepeat)OpenClick(sender,e);
+    }
+    void ResultDoubleClick(object sender,MouseButtonEventArgs e)
+    {
+        if(e.ChangedButton!=MouseButton.Left||e.OriginalSource is not DependencyObject source||
+           ItemsControl.ContainerFromElement(Results,source) is not DataGridRow row)return;
+        e.Handled=true;
+        Results.SelectedItem=row.Item;
+        OpenClick(sender,e);
+    }
     void Choose(object sender,RoutedEventArgs e){if(Selected!=null)DialogResult=true;}
     async void Find(int index)
     {

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Diagnostics;
+using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -125,7 +127,7 @@ partial class MainWindow : Window
         Prev.Content=T("上一页","Prev");
         Next.Content=T("下一页","Next");
         All.ToolTip=T("全选本页","Select all on page");
-        MenuOpenFolder.Header=T("打开文件夹","Open folder");
+        MenuOpen.Header=T("打开","Open");
         MenuCopyName.Header=T("复制名称","Copy name");
         UpdateSortHeaders();
     }
@@ -512,6 +514,14 @@ partial class MainWindow : Window
     {
         if(((FrameworkElement)sender).DataContext is Entry {Folder:true} entry){e.Handled=true;Enter(entry);}
     }
+    void FileRowClick(object sender,MouseButtonEventArgs e)
+    {
+        var row=(Grid)sender;
+        if(e.ClickCount!=2||e.GetPosition(row).X<row.ColumnDefinitions[0].ActualWidth||
+           row.DataContext is not Entry {Folder:false} item)return;
+        e.Handled=true;
+        OpenItem(item);
+    }
     static ListBoxItem? FindListBoxItem(DependencyObject? obj)
     {
         while(obj!=null&&obj is not ListBoxItem)obj=VisualTreeHelper.GetParent(obj);
@@ -528,16 +538,54 @@ partial class MainWindow : Window
     void FileMenuOpened(object sender,RoutedEventArgs e)
     {
         var single=Files.SelectedItems.Count==1?Files.SelectedItem as Entry:null;
-        MenuOpenFolder.Visibility=single is {Folder:true}?Visibility.Visible:Visibility.Collapsed;
+        MenuOpen.Visibility=single==null?Visibility.Collapsed:Visibility.Visible;
+        MenuOpen.Header=single is {Folder:true}?T("打开文件夹","Open folder"):T("打开","Open");
+        MenuOpen.IsEnabled=single is {Folder:true}||(!app.Busy&&!app.Paused);
         MenuCopySelected.IsEnabled=!app.Busy&&!app.Paused&&Files.SelectedItems.Count>0;
         MenuCopySelected.Header=Files.SelectedItems.Count>1
             ?T($"复制所选 {Files.SelectedItems.Count} 项到…",$"Copy {Files.SelectedItems.Count} items to…")
             :T("复制到…","Copy to…");
         MenuCopyName.IsEnabled=Files.SelectedItems.Count>0;
     }
-    void MenuOpenFolderClick(object sender,RoutedEventArgs e)
+    void MenuOpenClick(object sender,RoutedEventArgs e)
     {
-        if(Files.SelectedItem is Entry {Folder:true} entry)Enter(entry);
+        if(Files.SelectedItems.Count==1&&Files.SelectedItem is Entry entry)OpenItem(entry);
+    }
+    void OpenItem(Entry item)
+    {
+        if(item.Folder){Enter(item);return;}
+        if(snapshot!=null&&app.Plan!=null)OpenVersion(app.Plan,snapshot,path.ToArray(),item);
+    }
+    void OpenVersion(Plan plan,Snapshot version,string[] parts,Entry item)
+    {
+        if(app.Busy||app.Paused){
+            MessageBox.Show(this,T("请等待当前任务完成或恢复运行后再打开文件。","Wait for the current task to finish or resume before opening a file."));
+            return;
+        }
+        if(Path.GetExtension(item.Name).ToLowerInvariant() is
+            ".exe" or ".cmd" or ".bat" or ".com" or ".msi" or ".msp" or ".scr" or ".cpl" or ".hta" or
+            ".lnk" or ".url" or ".ps1" or ".reg" or ".vbs" or ".vbe" or ".js" or ".jse" or ".wsf" or ".wsh"){
+            MessageBox.Show(this,T("该文件可能运行程序。请先使用「复制到…」取回文件，再自行打开。",
+                "This file may run code. Use Copy to… and open the exported file separately."));
+            return;
+        }
+        app.Execute(engine=>{
+            string file=engine.PreparePreview(plan,version,parts,item);
+            try{
+                var start=new ProcessStartInfo(file){UseShellExecute=true};
+                if(ShadowSet.IsElevated){
+                    // Hand off to the logged-in desktop instead of launching an editor as administrator.
+                    start=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"));
+                    start.ArgumentList.Add(file);
+                }
+                using var launched=Process.Start(start);
+            }catch(Win32Exception ex) when(ex.NativeErrorCode==1155){
+                throw new IOException(T("请先在 Windows 中为此文件类型设置默认应用，或使用「复制到…」。",
+                    "Choose a default app for this file type in Windows, or use Copy to…"),ex);
+            }
+            return T($"已请求打开只读副本 · {item.Name} · 如需编辑请另存为",
+                $"Opening read-only copy · {item.Name} · Use Save As to keep edits");
+        },taskName:T("打开历史文件","Open historical file"));
     }
     void MenuCopyNameClick(object sender,RoutedEventArgs e)
     {
@@ -567,7 +615,10 @@ partial class MainWindow : Window
     void FileKey(object sender,KeyEventArgs e)
     {
         if(e.Key==Key.Back){e.Handled=true;ReturnTo(path.Count-1);}
-        if(e.Key==Key.Enter&&Files.SelectedItem is Entry {Folder:true} entry)Enter(entry);
+        if(e.Key==Key.Enter&&Files.SelectedItems.Count==1&&Files.SelectedItem is Entry entry){
+            e.Handled=true;
+            if(!e.IsRepeat)OpenItem(entry);
+        }
     }
     void WindowMouseDown(object sender,MouseButtonEventArgs e)
     {
@@ -645,8 +696,10 @@ partial class MainWindow : Window
     {
         if(app.Plan is not Plan p)return;
         var dialog=new SearchDialog(p,GlobalName.Text){Owner=this};
-        if(dialog.ShowDialog()==true&&dialog.Selected is SearchHit hit)
-            CopyItems(p,hit.Snapshot,hit.Parts,[hit.Item]);
+        if(dialog.ShowDialog()==true&&dialog.Selected is SearchHit hit){
+            if(dialog.OpenRequested)OpenVersion(p,hit.Snapshot,hit.Parts,hit.Item);
+            else CopyItems(p,hit.Snapshot,hit.Parts,[hit.Item]);
+        }
         GlobalName.Text=dialog.Keyword.Text;
     }
     void CopyItems(Plan p,Snapshot s,string[] parts,Entry[] items)

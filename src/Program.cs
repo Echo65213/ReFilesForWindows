@@ -104,6 +104,7 @@ sealed class Program : Application
     void Start(bool background)
     {
         L10n.Load(Home);
+        _=Task.Run(Engine.CleanPreviews);
         SetIdleStatus("unconfigured");
         L10n.LanguageChanged+=OnLanguageChanged;
         var menu=new Forms.ContextMenuStrip();

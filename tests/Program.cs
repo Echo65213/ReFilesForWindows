@@ -66,6 +66,23 @@ string copy=Path.Combine(output,@"A 中文\edit.txt");
 Check(File.ReadAllText(copy)=="old","取回旧版本");
 File.WriteAllText(copy,"modified");
 Check(File.ReadAllText(edit)=="new"&&File.ReadAllText(At(first,@"A 中文\edit.txt"))=="old","独立副本");
+var previewItem=Entries(Root(p,first.Id),all.Single(x=>x.Name=="A 中文")).Single(x=>x.Name=="edit.txt");
+var previewFirst=Job().PreparePreview(p,first,["A 中文"],previewItem);
+var previewSecond=Job().PreparePreview(p,second,["A 中文"],previewItem);
+Check(Path.GetFileName(previewFirst)=="edit.txt"&&previewFirst!=previewSecond&&File.ReadAllText(previewFirst)=="old"&&
+    File.ReadAllText(previewSecond)=="new"&&File.GetAttributes(previewFirst).HasFlag(FileAttributes.ReadOnly),
+    "默认打开使用所选时间点的独立只读副本，同名旧版互不覆盖");
+File.SetAttributes(previewFirst,FileAttributes.Normal);
+File.WriteAllText(previewFirst,"local edit");
+Check(File.ReadAllText(edit)=="new"&&File.ReadAllText(At(first,@"A 中文\edit.txt"))=="old","编辑临时副本不影响原件和历史对象");
+var cleanupRoot=Dir("PreviewCleanup");
+var cleanupDir=Path.Combine(cleanupRoot,Path.GetFileName(Path.GetDirectoryName(previewSecond)!));
+Directory.Move(Path.GetDirectoryName(previewSecond)!,cleanupDir);
+var foreign=Path.Combine(cleanupDir,"keep.txt");
+File.WriteAllText(foreign,"keep");
+File.SetAttributes(foreign,FileAttributes.ReadOnly);
+Engine.CleanPreviews(cleanupRoot,DateTime.UtcNow.AddDays(1));
+Check(File.Exists(foreign)&&!File.Exists(Path.Combine(cleanupDir,"edit.txt")),"过期清理只删除原临时文件");
 Check(Job().Export(p,first,[],all,output)==(0,3),"冲突跳过");
 Check(Job().Export(p,first,[],all,output,true)==(3,0),"冲突保留两份");
 using(var locked=File.Open(edit,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
@@ -92,6 +109,8 @@ var topAds=Entries(Root(p,ads.Id),Top(ads)).Single(x=>x.Name=="A 中文");
 var one=Entries(Root(p,ads.Id),topAds).Single(x=>x.Name=="edit.txt");
 var exported=Dir("streams");
 Check(Job().Export(p,ads,["A 中文"],[one],exported)==(1,0)&&File.ReadAllText(Path.Combine(exported,"edit.txt:Zone.Identifier"))==File.ReadAllText(edit+":Zone.Identifier"),"复制保留 Zone.Identifier");
+var previewStream=Job().PreparePreview(p,ads,["A 中文"],one);
+Check(File.ReadAllText(previewStream+":Zone.Identifier")==File.ReadAllText(edit+":Zone.Identifier"),"打开时保留原文件的下载来源标记");
 Check(Job().Backup(p).Linked==3,"附加流内容相同时可复用");
 File.WriteAllText(edit+":test","update");
 var changedAds=Job().Backup(p);
@@ -103,6 +122,7 @@ Check(File.GetAttributes(At(first,@"A 中文\keep.txt")).HasFlag(FileAttributes.
 var damaged=At(first,@"A 中文\edit.txt");
 File.SetAttributes(damaged,FileAttributes.Normal);File.WriteAllText(damaged,"bad");
 Reject(()=>Job().Export(p,first,[],all,null),"检测内容损坏");
+Reject(()=>Job().PreparePreview(p,first,["A 中文"],previewItem),"正文损坏时禁止打开临时副本");
 Console.WriteLine("Test sandbox: "+sandbox);
 
 var many=Dir("many");
