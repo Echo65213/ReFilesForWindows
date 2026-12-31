@@ -38,11 +38,15 @@ partial class SettingsDialog : Window
         if(p!=null){
             Quota.Text=(p.QuotaBytes/1073741824m).ToString("0.########");
             Target.Text=p.Target;
+            Target.IsReadOnly=true;
             currentExcludes=p.Excludes!=null?p.Excludes.ToArray():Storage.DefaultExcludes.ToArray();
             foreach(var s in p.Sources)Paths.Items.Add(s.Path);
+            BrowseButton.Visibility=Visibility.Collapsed;
             MigrateButton.Visibility=Visibility.Visible;
         }else{
             currentExcludes=Storage.DefaultExcludes.ToArray();
+            BrowseButton.Visibility=Visibility.Visible;
+            MigrateButton.Visibility=Visibility.Collapsed;
         }
         ApplyLanguage(p?.Speed??0,Array.IndexOf(intervals,p?.Minutes??60));
         UpdateSourceState();
@@ -187,6 +191,14 @@ partial class SettingsDialog : Window
         var dialog=new OpenFolderDialog{Title=T("选择新的专用 NTFS 空文件夹作为迁移目标","Select a new empty NTFS folder as migration destination")};
         if(dialog.ShowDialog(this)!=true)return;
         var dest=dialog.FolderName;
+        if(!System.IO.Directory.Exists(plan.Target)){
+            var fallback=MessageBox.Show(this,
+                T($"原备份位置（{plan.Target}）当前无法访问，无法迁移旧数据。\n\n是否直接将备份位置切换到新目录（{dest}）？点击「是」后请点「保存设置」生效。",
+                  $"The current backup folder ({plan.Target}) is unavailable, so existing data cannot be migrated.\n\nSwitch the backup location directly to ({dest}) instead? Click Save Settings afterwards to apply."),
+                T("原备份位置不可访问","Original Folder Unavailable"),MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No);
+            if(fallback==MessageBoxResult.Yes)Target.Text=dest;
+            return;
+        }
         var confirm=MessageBox.Show(this,
             T($"即将把当前备份仓库的全部历史快照和索引完整迁移到：\n{dest}\n\n• 迁移期间可随时取消，不会修改或删除原目录（{plan.Target}）。\n• 迁移完成后将自动切换到新备份位置；确认无误后你可手动删除原目录以释放空间。\n\n是否立即开始迁移？",
               $"All historical snapshots and the SQLite index will be migrated to:\n{dest}\n\n• You can cancel anytime; the original folder ({plan.Target}) will NOT be modified or deleted.\n• Settings will automatically switch to the new folder once complete. You may manually delete the old folder afterwards to free disk space.\n\nStart migration now?"),

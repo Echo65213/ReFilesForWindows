@@ -22,7 +22,7 @@ partial class MainWindow : Window
         public string Path=>Source.Path;
         public string StoppedBadge=>T("已停备","Stopped");
         public string Tip=>Stopped
-            ?T($"{Source.Path}\n（已从当前计划移出，仅显示此历史时间点保留的备份）",$"{Source.Path}\n(Removed from current plan; showing historical backup from this snapshot)")
+            ?T($"{Source.Path}\n（已从当前计划移出，仅保留此前已备份的历史时间点）",$"{Source.Path}\n(Removed from current plan; earlier historical snapshots are kept)")
             :Source.Path;
     }
     static readonly SolidColorBrush ModeBusyBrush=Freeze(new SolidColorBrush(Color.FromRgb(0,103,192)));
@@ -31,8 +31,10 @@ partial class MainWindow : Window
     readonly Program app;
     readonly System.Windows.Threading.DispatcherTimer toastTimer=new(){Interval=TimeSpan.FromSeconds(5)};
     Snapshot? snapshot;
+    Snapshot[] allSnapshots=[];
     Entry[] roots=[],entries=[];
     SourceItem[] currentSources=[],visibleSources=[];
+    SourceItem? activeSource;
     readonly List<string> path=[];
     double? lastFreeGiB,lastQuotaGiB;
     long? lastUsedBytes;
@@ -51,6 +53,12 @@ partial class MainWindow : Window
         Loaded+=(_,_)=>{app.Changed+=Refresh;L10n.LanguageChanged+=OnLanguageChanged;LoadHistory();};
         Closed+=(_,_)=>{toastTimer.Stop();request++;StopQuery();app.Changed-=Refresh;L10n.LanguageChanged-=OnLanguageChanged;};
     }
+    static bool SameSource(Source a,Source b)=>
+        (!string.IsNullOrEmpty(a.Identity)&&!string.IsNullOrEmpty(b.Identity)&&a.Identity==b.Identity)||
+        string.Equals(a.Path,b.Path,StringComparison.OrdinalIgnoreCase);
+    static Source? FindSourceInSnapshot(Snapshot s,Source target)=>
+        s.Plan.Sources.FirstOrDefault(x=>SameSource(x,target));
+
     void OnLanguageChanged()
     {
         ApplyLanguage();
@@ -59,17 +67,14 @@ partial class MainWindow : Window
         RenderBreadcrumb();
         if(snapshot==null){
             Location.Text=app.Plan?.Target??T("尚未设置","Not configured");
-            if(app.Plan==null)Empty.Text=T("在右上角设置中选择备份文件夹","Open Settings in the top right to choose folders to back up");
-            else if(OnlyChanged.IsChecked==true)Empty.Text=T("没有包含文件变化的时间点，可取消勾选「仅看有变化」","No snapshots with file changes. Uncheck 'Changes only' to view all.");
-            else Empty.Text=T("点击“立即备份”创建第一个时间点","Click \"Back Up Now\" to create your first snapshot");
+            Empty.Text=EmptyTimelineMessage();
         }else if(entries.Length==0&&roots.Length>0){
             Empty.Text=T("当前没有匹配项目","No matching items");
         }
         loading=true;
-        var prevSource=Sources.SelectedItem as SourceItem;
+        var prevSource=activeSource;
         var prevSnap=Timeline.SelectedItem;
-        BindSources(snapshot!=null?snapshot.Plan.Sources:app.Plan?.Sources,markStopped:snapshot!=null);
-        if(prevSource!=null)Sources.SelectedItem=visibleSources.FirstOrDefault(x=>x.Alias==prevSource.Alias);
+        RebuildSourceUi(prevSource);
         if(Timeline.ItemsSource is Snapshot[] snaps){
             Timeline.ItemsSource=null;
             Timeline.ItemsSource=snaps;
@@ -78,6 +83,14 @@ partial class MainWindow : Window
         loading=false;
         if(entries.Length>0)Selection();
         else Refresh();
+    }
+    string EmptyTimelineMessage()
+    {
+        if(app.Plan==null)return T("在右上角设置中选择备份文件夹","Open Settings in the top right to choose folders to back up");
+        if(OnlyChanged.IsChecked==true)return T("该文件夹没有包含文件变化的时间点，可取消勾选「仅看有变化」","No snapshots with file changes for this folder. Uncheck 'Changes only' to view all.");
+        if(activeSource!=null&&allSnapshots.Length>0)
+            return T($"「{activeSource.Alias}」尚未生成备份，点击“立即备份”即可创建第一个时间点",$"\"{activeSource.Alias}\" has no snapshots yet. Click \"Back Up Now\" to create its first snapshot.");
+        return T("点击“立即备份”创建第一个时间点","Click \"Back Up Now\" to create your first snapshot");
     }
     void ApplyLanguage()
     {
@@ -144,8 +157,12 @@ partial class MainWindow : Window
     void RenderSnapshotHeader()
     {
         if(snapshot is not Snapshot s){
-            Heading.Text=T("还没有备份","No backups yet");
-            Details.Text="";
+            Heading.Text=activeSource!=null
+                ?activeSource.Alias
+                :T("还没有备份","No backups yet");
+            Details.Text=activeSource!=null
+                ?T("该文件夹暂无匹配的历史时间点","No matching snapshots for this folder")
+                :"";
             ViewIssues.Visibility=Visibility.Collapsed;
             return;
         }
@@ -192,7 +209,7 @@ partial class MainWindow : Window
         Mode.Text=app.Mode;State.Text=app.Message;
         Mode.Foreground=app.Busy?(app.Paused?Brushes.DarkOrange:ModeBusyBrush):ModeIdleBrush;
         Setup.IsEnabled=!app.Busy;
-        SearchAll.IsEnabled=GlobalName.IsEnabled=Timeline.Items.Count>0;
+        SearchAll.IsEnabled=GlobalName.IsEnabled=allSnapshots.Length>0;
         Run.Content=T("立即备份","Back Up Now");
         Run.IsEnabled=!app.Busy&&!app.Paused&&app.Plan!=null;
         Run.ToolTip=app.Busy
@@ -228,53 +245,105 @@ partial class MainWindow : Window
             TaskbarProgress.ProgressState=System.Windows.Shell.TaskbarItemProgressState.None;
         }
     }
-    public void ResetAndLoadHistory(){path.Clear();historyPage=0;LoadHistory();}
+    public void ResetAndLoadHistory(){activeSource=null;path.Clear();historyPage=0;LoadHistory();}
     public async void LoadHistory(bool paging=false)
     {
         var p=app.Plan;
-        var prev=!paging&&(historyPage>0||Timeline.SelectedIndex>0)?snapshot?.Id:null;
-        bool onlyChanged=OnlyChanged.IsChecked==true;
+        var prevSnapId=!paging&&(historyPage>0||Timeline.SelectedIndex>0)?snapshot?.Id:null;
+        var prevSource=activeSource;
         StopQuery();
         Older.IsEnabled=Newer.IsEnabled=false;
         loading=true;
         var seq=++request;
         Timeline.ItemsSource=null;
-        BindSources(p?.Sources,markStopped:false);
+        allSnapshots=[];
         roots=[];snapshot=null;
         lastFreeGiB=lastQuotaGiB=null;lastUsedBytes=null;
         Location.Text=p?.Target??T("尚未设置","Not configured");Space.Text="";
+        currentSources=(p?.Sources??[]).Select(s=>new SourceItem(s,false)).ToArray();
+        RebuildSourceUi(prevSource);
         RenderSnapshotHeader();
         ShowEmpty(p==null
             ?T("在右上角设置中选择备份文件夹","Open Settings in the top right to choose folders to back up")
-            :T("点击“立即备份”创建第一个时间点","Click \"Back Up Now\" to create your first snapshot"));
+            :T("正在读取备份记录…","Loading backup history…"));
         Refresh();
         try{
             if(p==null)return;
-            var offset=historyPage*HistorySize;
-            var (snapshots,free,usedBytes,quota)=await Task.Run(()=>{
-                IEnumerable<Snapshot> source=onlyChanged?History(p,0).Where(s=>s.HasChanges).Skip(offset):History(p,offset);
-                var history=source.Take(HistorySize+1).ToArray();
+            var (snapshots,free,usedBytes,quota,mergedSources)=await Task.Run(()=>{
+                var all=History(p,0).ToArray();
                 var freeVal=new DriveInfo(p.Target[..3]).AvailableFreeSpace/1073741824d;
                 var usedVal=UsedBytes(p);
                 var quotaVal=p.QuotaBytes/1073741824d;
-                return (history,freeVal,usedVal,quotaVal);
+                // Keep all active plan sources first, followed by historical stopped sources.
+                var list=new List<SourceItem>(p.Sources.Select(s=>new SourceItem(s,false)));
+                foreach(var snap in all){
+                    foreach(var src in snap.Plan.Sources){
+                        if(!list.Any(existing=>SameSource(existing.Source,src)))
+                            list.Add(new SourceItem(src,true));
+                    }
+                }
+                return (all,freeVal,usedVal,quotaVal,list.ToArray());
             });
             if(seq!=request)return;
-            if(historyPage>0&&snapshots.Length==0){historyPage=0;_ = Dispatcher.InvokeAsync(()=>LoadHistory(true));return;}
+            allSnapshots=snapshots;
             lastFreeGiB=free;lastUsedBytes=usedBytes;lastQuotaGiB=quota;
             RenderSpace();
-            Older.IsEnabled=snapshots.Length>HistorySize;
-            Newer.IsEnabled=historyPage>0;
-            Timeline.ItemsSource=snapshots.Take(HistorySize).ToArray();
+            currentSources=mergedSources;
+            RebuildSourceUi(prevSource);
             loading=false;
-            if(snapshots.Length>0){Timeline.SelectedItem=snapshots.Take(HistorySize).FirstOrDefault(s=>s.Id==prev)??snapshots[0];Timeline.ScrollIntoView(Timeline.SelectedItem);}
-            else if(onlyChanged){ShowEmpty(T("没有包含文件变化的时间点，可取消勾选「仅看有变化」","No snapshots with file changes. Uncheck 'Changes only' to view all."));}
-        }catch(Exception ex){ShowEmpty(ex.Message);}
-        finally{loading=false;}
+            BindTimelineForActiveSource(prevSnapId);
+        }catch(Exception ex){
+            if(seq==request)ShowEmpty(ex.Message);
+        }finally{
+            loading=false;
+        }
     }
-    void OnlyChangedClick(object sender,RoutedEventArgs e){historyPage=0;LoadHistory(true);}
-    void NewerClick(object sender,RoutedEventArgs e){historyPage--;LoadHistory(true);}
-    void OlderClick(object sender,RoutedEventArgs e){historyPage++;LoadHistory(true);}
+    void RebuildSourceUi(SourceItem? preferred)
+    {
+        int stoppedCount=currentSources.Count(x=>x.Stopped);
+        HideStopped.Visibility=stoppedCount>0?Visibility.Visible:Visibility.Collapsed;
+        HideStopped.Content=T($"隐藏已停备 ({stoppedCount})",$"Hide stopped ({stoppedCount})");
+        bool hide=HideStopped.Visibility==Visibility.Visible&&HideStopped.IsChecked==true;
+        visibleSources=hide?currentSources.Where(x=>!x.Stopped).ToArray():currentSources;
+        Sources.ItemsSource=visibleSources;
+        SourceItem? chosen=null;
+        if(preferred!=null)chosen=visibleSources.FirstOrDefault(x=>SameSource(x.Source,preferred.Source));
+        chosen??=visibleSources.FirstOrDefault();
+        activeSource=chosen;
+        Sources.SelectedItem=chosen;
+    }
+    void BindTimelineForActiveSource(string? preferredSnapshotId=null)
+    {
+        StopQuery();
+        bool onlyChanged=OnlyChanged.IsChecked==true;
+        IEnumerable<Snapshot> filtered=allSnapshots;
+        if(activeSource!=null){
+            var target=activeSource.Source;
+            filtered=filtered.Where(s=>FindSourceInSnapshot(s,target)!=null);
+        }
+        if(onlyChanged)filtered=filtered.Where(s=>s.HasChanges);
+        var matched=filtered.ToArray();
+        int totalPages=Math.Max(1,(matched.Length+HistorySize-1)/HistorySize);
+        if(historyPage>=totalPages)historyPage=0;
+        var pageItems=matched.Skip(historyPage*HistorySize).Take(HistorySize).ToArray();
+        Older.IsEnabled=(historyPage+1)*HistorySize<matched.Length;
+        Newer.IsEnabled=historyPage>0;
+        loading=true;
+        Timeline.ItemsSource=pageItems;
+        snapshot=null;roots=[];
+        loading=false;
+        if(pageItems.Length>0){
+            var pick=preferredSnapshotId!=null?pageItems.FirstOrDefault(s=>s.Id==preferredSnapshotId):null;
+            Timeline.SelectedItem=pick??pageItems[0];
+            Timeline.ScrollIntoView(Timeline.SelectedItem);
+        }else{
+            RenderSnapshotHeader();
+            ShowEmpty(EmptyTimelineMessage());
+        }
+    }
+    void OnlyChangedClick(object sender,RoutedEventArgs e){historyPage=0;BindTimelineForActiveSource(snapshot?.Id);}
+    void NewerClick(object sender,RoutedEventArgs e){if(historyPage>0){historyPage--;BindTimelineForActiveSource();}}
+    void OlderClick(object sender,RoutedEventArgs e){historyPage++;BindTimelineForActiveSource();}
     void ShowEmpty(string text)
     {
         Next.IsEnabled=Prev.IsEnabled=false;entries=[];Files.ItemsSource=null;Empty.Text=text;Count.Text="";Refresh();
@@ -291,48 +360,38 @@ partial class MainWindow : Window
             var data=await Task.Run(()=>Engine.Entries(Root(app.Plan!,s.Id),Engine.Top(s)).ToArray());
             if(seq!=request)return;
             roots=data;
-            loading=true;
-            BindSources(s.Plan.Sources,markStopped:true);
-            loading=false;
-            if(path.Count==0)Browse();
-            else if(Sources.SelectedItem==null){
-                if(currentSources.Any(x=>x.Alias==path[0])){path.Clear();Browse();}
-                else ShowEmpty(T("此时刻没有该来源，请选择其他文件夹","This source does not exist at this snapshot. Choose another folder."));
-            }else Browse();
+            if(activeSource!=null){
+                var srcInSnap=FindSourceInSnapshot(s,activeSource.Source);
+                if(srcInSnap!=null){
+                    if(path.Count==0)path.Add(srcInSnap.Alias);
+                    else path[0]=srcInSnap.Alias;
+                }
+            }
+            Browse();
         }catch(Exception ex){if(seq==request)ShowEmpty(ex.Message);}
-    }
-    void BindSources(Source[]? list,bool markStopped)
-    {
-        var active=app.Plan?.Sources??[];
-        currentSources=(list??[]).Select(src=>{
-            bool stopped=markStopped&&!active.Any(cur=>cur.Identity==src.Identity||string.Equals(cur.Path,src.Path,StringComparison.OrdinalIgnoreCase));
-            return new SourceItem(src,stopped);
-        }).OrderBy(x=>x.Stopped?1:0).ToArray();
-        int stoppedCount=currentSources.Count(x=>x.Stopped);
-        HideStopped.Visibility=stoppedCount>0?Visibility.Visible:Visibility.Collapsed;
-        HideStopped.Content=T($"隐藏已停备 ({stoppedCount})",$"Hide stopped ({stoppedCount})");
-        ApplySourceFilter();
-    }
-    void ApplySourceFilter()
-    {
-        bool hide=HideStopped.Visibility==Visibility.Visible&&HideStopped.IsChecked==true;
-        visibleSources=hide?currentSources.Where(x=>!x.Stopped).ToArray():currentSources;
-        Sources.ItemsSource=visibleSources;
-        Sources.SelectedItem=visibleSources.FirstOrDefault(x=>x.Alias==path.FirstOrDefault());
     }
     void HideStoppedChanged(object sender,RoutedEventArgs e)
     {
         if(loading)return;
-        bool wasSelected=Sources.SelectedItem is SourceItem {Stopped:true};
+        var prev=activeSource;
         loading=true;
-        ApplySourceFilter();
+        RebuildSourceUi(prev);
         loading=false;
-        if(wasSelected&&Sources.SelectedItem==null&&snapshot!=null){path.Clear();Browse();}
+        if(activeSource==null||prev==null||!SameSource(activeSource.Source,prev.Source)){
+            path.Clear();
+            historyPage=0;
+            BindTimelineForActiveSource();
+        }
     }
     void SourceChanged(object sender,SelectionChangedEventArgs e)
     {
-        if(loading||snapshot==null||Sources.SelectedItem is not SourceItem source)return;
-        path.Clear();path.Add(source.Alias);Browse();
+        if(loading||Sources.SelectedItem is not SourceItem source)return;
+        if(activeSource!=null&&SameSource(activeSource.Source,source.Source)&&path.Count>0)return;
+        activeSource=source;
+        path.Clear();
+        path.Add(source.Alias);
+        historyPage=0;
+        BindTimelineForActiveSource(snapshot?.Id);
     }
     void Browse()
     {
@@ -414,7 +473,19 @@ partial class MainWindow : Window
     void Enter(Entry item)
     {
         path.Add(item.Name);
-        if(path.Count==1){loading=true;Sources.SelectedItem=visibleSources.FirstOrDefault(x=>x.Alias==item.Name);loading=false;}
+        if(path.Count==1&&snapshot!=null){
+            var matchedSnapSrc=snapshot.Plan.Sources.FirstOrDefault(x=>string.Equals(x.Alias,item.Name,StringComparison.OrdinalIgnoreCase));
+            var found=matchedSnapSrc!=null?visibleSources.FirstOrDefault(x=>SameSource(x.Source,matchedSnapSrc)):null;
+            if(found!=null){
+                activeSource=found;
+                loading=true;
+                Sources.SelectedItem=found;
+                loading=false;
+                historyPage=0;
+                BindTimelineForActiveSource(snapshot.Id);
+                return;
+            }
+        }
         Browse();
     }
     void OpenFolder(object sender,MouseButtonEventArgs e)
@@ -496,7 +567,14 @@ partial class MainWindow : Window
     {
         if(!Up.IsEnabled||depth<0||depth>=path.Count)return;
         path.RemoveRange(depth,path.Count-depth);
-        if(depth==0)Sources.SelectedIndex=-1;
+        if(depth==0){
+            activeSource=null;
+            loading=true;
+            Sources.SelectedIndex=-1;
+            loading=false;
+            BindTimelineForActiveSource(snapshot?.Id);
+            return;
+        }
         Browse();
     }
     void HelpClick(object sender,RoutedEventArgs e)=>ShowHelp();

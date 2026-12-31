@@ -33,9 +33,100 @@
    </Border>
    <ControlTemplate.Triggers>
     <Trigger Property="Text" Value=""><Setter TargetName="hint" Property="Visibility" Value="Visible"/></Trigger>
+    <Trigger Property="IsReadOnly" Value="True"><Setter TargetName="frame" Property="Background" Value="#F7F9FC"/><Setter TargetName="frame" Property="BorderBrush" Value="#D5DCE5"/></Trigger>
     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="frame" Property="BorderBrush" Value="#94A9C2"/></Trigger>
     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="frame" Property="BorderBrush" Value="#0067C0"/></Trigger>
    </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style TargetType="ComboBoxItem">
+  <Setter Property="Foreground" Value="#1B2635"/>
+  <Setter Property="Padding" Value="10,7"/>
+  <Setter Property="Cursor" Value="Hand"/>
+  <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
+   <Border x:Name="itemBg" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}" Margin="2,1" SnapsToDevicePixels="True">
+    <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Left"/>
+   </Border>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsHighlighted" Value="True">
+     <Setter TargetName="itemBg" Property="Background" Value="#EDF2F7"/>
+    </Trigger>
+    <Trigger Property="IsSelected" Value="True">
+     <Setter TargetName="itemBg" Property="Background" Value="#DCECFD"/>
+     <Setter Property="Foreground" Value="#005598"/>
+     <Setter Property="FontWeight" Value="SemiBold"/>
+    </Trigger>
+    <Trigger Property="IsEnabled" Value="False">
+     <Setter Property="Opacity" Value=".45"/>
+    </Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style TargetType="ComboBox">
+  <Setter Property="Background" Value="White"/>
+  <Setter Property="BorderBrush" Value="#CFD8E3"/>
+  <Setter Property="BorderThickness" Value="1"/>
+  <Setter Property="Foreground" Value="#1B2635"/>
+  <Setter Property="Padding" Value="10,6"/>
+  <Setter Property="MinHeight" Value="34"/>
+  <Setter Property="VerticalContentAlignment" Value="Center"/>
+  <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+  <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+  <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
+   <Grid SnapsToDevicePixels="True">
+    <ToggleButton x:Name="ToggleBtn" Focusable="False" ClickMode="Press" Cursor="Hand"
+                  IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+     <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+      <Border x:Name="chrome" Background="{Binding Background, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+              BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+              BorderThickness="{Binding BorderThickness, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+              CornerRadius="6" SnapsToDevicePixels="True">
+       <Grid>
+        <Grid.ColumnDefinitions>
+         <ColumnDefinition Width="*"/>
+         <ColumnDefinition Width="30"/>
+        </Grid.ColumnDefinitions>
+        <Path x:Name="arrow" Grid.Column="1" Data="M 0 0 L 4.5 4.5 L 9 0" Stroke="#526378" StrokeThickness="1.5"
+              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+       </Grid>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="chrome" Property="BorderBrush" Value="#0067C0"/>
+        <Setter TargetName="chrome" Property="Background" Value="#FAFCFF"/>
+        <Setter TargetName="arrow" Property="Stroke" Value="#0067C0"/>
+       </Trigger>
+       <Trigger Property="IsChecked" Value="True">
+        <Setter TargetName="chrome" Property="BorderBrush" Value="#0067C0"/>
+        <Setter TargetName="arrow" Property="Stroke" Value="#0067C0"/>
+       </Trigger>
+       <Trigger Property="IsEnabled" Value="False">
+        <Setter TargetName="chrome" Property="Opacity" Value=".5"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate></ToggleButton.Template>
+    </ToggleButton>
+    <ContentPresenter x:Name="ContentSite" IsHitTestVisible="False"
+                      Content="{TemplateBinding SelectionBoxItem}"
+                      ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                      ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                      Margin="10,0,30,0" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+    <Popup x:Name="Popup" Placement="Bottom" VerticalOffset="4"
+           IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Slide">
+     <Border Margin="4,0,6,8" CornerRadius="8" Background="White" BorderBrush="#CFD8E3" BorderThickness="1" Padding="3"
+             MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+      <Border.Effect>
+       <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.14" Color="#1B2635"/>
+      </Border.Effect>
+      <ScrollViewer SnapsToDevicePixels="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+       <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained"/>
+      </ScrollViewer>
+     </Border>
+    </Popup>
+   </Grid>
   </ControlTemplate></Setter.Value></Setter>
  </Style>
  <Style TargetType="ListBoxItem">
@@ -104,7 +195,7 @@
 
      <TextBlock x:Name="TargetLabel" Text="统一备份位置（专用 NTFS 文件夹）" FontSize="13" Foreground="#405269" Margin="0,0,0,5"/>
      <DockPanel Margin="0,0,0,12">
-      <Button x:Name="MigrateButton" DockPanel.Dock="Right" Content="迁移到…" Click="MigrateClick" Margin="6,0,0,0" Visibility="Collapsed"/>
+      <Button x:Name="MigrateButton" DockPanel.Dock="Right" Content="迁移到…" Click="MigrateClick" Margin="8,0,0,0" Visibility="Collapsed"/>
       <Button x:Name="BrowseButton" DockPanel.Dock="Right" Content="浏览…" Click="Pick" Margin="8,0,0,0"/>
       <TextBox x:Name="Target" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
      </DockPanel>
@@ -113,15 +204,15 @@
       <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <TextBlock x:Name="FreqLabel" Text="备份频率" VerticalAlignment="Center" Foreground="#405269"/>
       <StackPanel Grid.Column="1" Orientation="Horizontal">
-       <ComboBox x:Name="Freq" Width="156" Padding="6,5" SelectionChanged="FrequencyChanged"/>
-       <ComboBox x:Name="Hour" Width="92" Margin="8,0,0,0" Padding="6,5"/>
+       <ComboBox x:Name="Freq" Width="156" SelectionChanged="FrequencyChanged"/>
+       <ComboBox x:Name="Hour" Width="96" Margin="8,0,0,0"/>
       </StackPanel>
      </Grid>
 
      <Grid Margin="0,0,0,10">
       <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <TextBlock x:Name="SpeedLabel" Text="性能模式" VerticalAlignment="Center" Foreground="#405269"/>
-      <ComboBox Grid.Column="1" x:Name="Speed" Padding="6,5" MinWidth="0"/>
+      <ComboBox Grid.Column="1" x:Name="Speed" MinWidth="0"/>
      </Grid>
 
      <Grid Margin="0,0,0,10">
@@ -148,7 +239,7 @@
       <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <TextBlock x:Name="LanguageLabel" Text="界面语言" VerticalAlignment="Center" Foreground="#405269"/>
       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-       <ComboBox x:Name="LanguageBox" Width="180" Padding="6,5" SelectionChanged="LanguageSelectionChanged"/>
+       <ComboBox x:Name="LanguageBox" Width="180" SelectionChanged="LanguageSelectionChanged"/>
        <TextBlock x:Name="LanguageHint" VerticalAlignment="Center" Margin="8,0,0,0" FontSize="12" Foreground="#64748B"/>
       </StackPanel>
      </Grid>
