@@ -563,3 +563,62 @@ try{
     L10n.LanguageChanged-=onLang;
     L10n.SetLanguage(L10n.Auto,persist:false);
 }
+
+// === Repository migration (multi-version, ADS, issues.jsonl, pruned baseline + shared objects) ===
+var migSrc=Dir("MigSrc");
+var migRepo1=Dir("MigRepoOld");
+var migRepo2=Dir("MigRepoNew");
+var migNonEmpty=Dir("MigNonEmpty");
+File.WriteAllText(Path.Combine(migNonEmpty,"blocker.txt"),"x");
+var migDoc=Path.Combine(migSrc,"doc.txt");
+var migLocked=Path.Combine(migSrc,"locked.txt");
+File.WriteAllText(migDoc,"v1");
+File.WriteAllText(migDoc+":meta","stream-v1");
+File.WriteAllText(migLocked,"lock-v1");
+var migPlan1=Configure(migRepo1,[migSrc],15,20,false) with {Speed=2};
+var ms1=Job().Backup(migPlan1);
+File.WriteAllText(migDoc,"v2");
+File.WriteAllText(migDoc+":meta","stream-v2");
+Snapshot ms2;
+using(var holdMig=File.Open(migLocked,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
+    ms2=new Engine(default,_=>{}){RetryDelaysMs=[10]}.Backup(migPlan1);
+}
+Reject(()=>Job().Migrate(migPlan1,migNonEmpty),"迁移拒绝非空目标目录");
+Reject(()=>Job().Migrate(migPlan1,migSrc),"迁移拒绝与来源重叠的目录");
+var migPlan2=Job().Migrate(migPlan1,migRepo2);
+Check(migPlan2.Target==migRepo2&&migPlan2.Identity!=migPlan1.Identity,"仓库迁移生成新身份并更新计划路径");
+var migHistory=History(migPlan2).ToArray();
+Check(migHistory.Length==2&&migHistory[0].Id==ms2.Id&&migHistory[1].Id==ms1.Id,"迁移后保留全部历史时间点");
+foreach(var s in migHistory)
+    Job().Export(migPlan2,s,[],Entries(Root(migPlan2,s.Id),Top(s)).ToArray(),null);
+Check(true,"迁移后全部历史快照通过完整 SHA-256 与 NTFS 身份校验");
+var migExportDir=Dir("MigExport");
+var migOldFile=Entries(Root(migPlan2,migHistory[1].Id),Entries(Root(migPlan2,migHistory[1].Id),Top(migHistory[1])).Single()).Single(x=>x.Name=="doc.txt");
+Check(Job().Export(migPlan2,migHistory[1],["MigSrc"],[migOldFile],migExportDir)==(1,0)&&
+      File.ReadAllText(Path.Combine(migExportDir,"doc.txt"))=="v1"&&
+      File.ReadAllText(Path.Combine(migExportDir,"doc.txt:meta"))=="stream-v1","迁移后可完整还原旧版本及 NTFS 命名数据流");
+var migIssues=Issues(migPlan2,ms2.Id);
+Check(migIssues.Length==1&&migIssues[0].Path==migLocked&&migIssues[0].KeptHistory,"迁移后完整保留部分成功异常明细");
+Check(SearchHistory(migPlan2,"doc.txt",true,0,10,default).Length==2,"迁移后全局搜索正常工作");
+File.WriteAllText(migDoc,"v3");
+var ms3=Job().Backup(migPlan2);
+Check(ms3.Copied==1&&ms3.Linked==1,"迁移后新仓库可继续正常增量备份");
+Check(History(migPlan1).Count()==2&&File.ReadAllText(At(ms1,@"MigSrc\doc.txt"))=="v1","迁移过程绝不修改或删除原备份仓库");
+
+// Corrupted source repository is rejected during migration and leaves destination empty.
+var migBadDest=Dir("MigBadDest");
+Reject(()=>Job().Migrate(isoCapPlan,migBadDest),"原仓库异常明细损坏时迁移拒绝并中止");
+Check(!Directory.EnumerateFileSystemEntries(migBadDest).Any(),"迁移失败后自动清理目标目录不留残余");
+
+// Migrate a healthy quota-pruned repository (has baseline.jsonl AND shared objects living inside pruned snapshot dirs).
+var migPrunedDest=Dir("MigPrunedDest");
+var migPrunedPlan=Job().Migrate(rollbackPlan,migPrunedDest);
+var migPrunedHist=History(migPrunedPlan).ToArray();
+Check(migPrunedHist.Length==History(rollbackPlan).Count(),"经历过配额裁剪的仓库可完整迁移");
+foreach(var s in migPrunedHist)
+    Job().Export(migPrunedPlan,s,[],Entries(Root(migPrunedPlan,s.Id),Top(s)).ToArray(),null);
+Check(true,"裁剪后迁移的仓库全部快照通过完整性校验");
+var migPrunedDb=Path.Combine(migPrunedDest,"database");
+Directory.Move(migPrunedDb,migPrunedDb+"_check");
+Check(History(migPrunedPlan).First().Id==migPrunedHist.First().Id&&
+      File.Exists(At(History(migPrunedPlan).First(),@"quotaSrc\shared")),"裁剪后迁移的仓库（含 baseline 与旧共享对象）可独立重建索引并读取");

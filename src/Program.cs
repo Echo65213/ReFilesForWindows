@@ -231,6 +231,37 @@ sealed class Program : Application
         return string.Join(" · ",parts);
     }
 
+    public void MigrateRepository(string newTarget)
+    {
+        if(Busy){
+            if(window!=null)
+                MessageBox.Show(window,T($"当前正在执行{ActiveTask??"任务"}，请等待完成后再迁移。",$"A task ({ActiveTask??"task"}) is running. Wait for it to finish before migrating."),T("任务正在进行中","Task in Progress"),MessageBoxButton.OK,MessageBoxImage.Information);
+            return;
+        }
+        if(Paused){
+            if(window!=null)
+                MessageBox.Show(window,T("当前已暂停任务，请先点击「继续」后再迁移。","Tasks are paused. Click Resume before migrating."),T("任务已暂停","Paused"),MessageBoxButton.OK,MessageBoxImage.Information);
+            return;
+        }
+        if(Plan is not Plan current)return;
+        string oldTarget=current.Target;
+        Plan? migrated=null;
+        Execute(engine=>{
+            migrated=engine.Migrate(current,newTarget);
+            return T($"已迁移至 {migrated.Target}",$"Migrated to {migrated.Target}");
+        },taskName:T("迁移备份仓库","Repository migration"),backup:false,onBackupDone:(_,msg)=>{
+            if(migrated is not Plan nextPlan)return;
+            Apply(nextPlan);
+            window?.ResetAndLoadHistory();
+            var detail=T(
+                $"备份仓库已完整迁移并自动切换到新位置：\n{nextPlan.Target}\n\n所有历史时间点、文件版本与索引均已校验保留。\n原备份目录（{oldTarget}）未被删除，确认浏览和取回正常后，可自行手动删除原目录释放旧盘空间。",
+                $"Backup repository has been migrated and activated at:\n{nextPlan.Target}\n\nAll snapshots, versions, and the SQLite index are intact.\nThe original folder ({oldTarget}) was left untouched; after verifying everything works, you may manually delete it to reclaim disk space.");
+            string title=T("备份仓库迁移完成","Migration Complete");
+            if(window!=null)MessageBox.Show(window,detail,title,MessageBoxButton.OK,MessageBoxImage.Information);
+            else tray?.ShowBalloonTip(5000,title,msg,Forms.ToolTipIcon.Info);
+        });
+    }
+
     public void Backup(bool scheduled=false)
     {
         if(Busy){

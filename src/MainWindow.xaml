@@ -115,7 +115,7 @@
   <CheckBox x:Name="HideStopped" Visibility="Collapsed" Margin="0,8,0,0" FontSize="12" Foreground="#5D6877" Click="HideStoppedChanged" Content="隐藏已停备"/>
  </StackPanel>
  <StackPanel DockPanel.Dock="Bottom" Margin="8,12"><Separator/><TextBlock x:Name="LocationTitle" Text="备份位置" Margin="0,12,0,4"/>
- <TextBlock x:Name="Location" TextWrapping="Wrap" Foreground="#5D6877" FontSize="12" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/><TextBlock x:Name="Space" Foreground="#5D6877" FontSize="12"/></StackPanel>
+ <TextBlock x:Name="Location" TextWrapping="Wrap" Foreground="#5D6877" FontSize="12" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/><TextBlock x:Name="Space" TextWrapping="Wrap" Foreground="#5D6877" FontSize="12" Margin="0,3,0,0" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/></StackPanel>
  <ListBox x:Name="Sources" SelectionChanged="SourceChanged">
  <ListBox.ItemTemplate><DataTemplate>
  <DockPanel ToolTip="{Binding Tip}">

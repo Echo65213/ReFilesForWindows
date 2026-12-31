@@ -29,12 +29,13 @@ partial class MainWindow : Window
     static readonly SolidColorBrush ModeIdleBrush=Freeze(new SolidColorBrush(Color.FromRgb(25,115,72)));
     static SolidColorBrush Freeze(SolidColorBrush b){b.Freeze();return b;}
     readonly Program app;
-    readonly System.Windows.Threading.DispatcherTimer toastTimer=new(){Interval=TimeSpan.FromSeconds(6)};
+    readonly System.Windows.Threading.DispatcherTimer toastTimer=new(){Interval=TimeSpan.FromSeconds(5)};
     Snapshot? snapshot;
     Entry[] roots=[],entries=[];
     SourceItem[] currentSources=[],visibleSources=[];
     readonly List<string> path=[];
-    double? lastFreeGiB,lastUsedGiB,lastQuotaGiB;
+    double? lastFreeGiB,lastQuotaGiB;
+    long? lastUsedBytes;
     int request,historyPage,page,sortField;
     bool sortDesc;
     const int PageSize=500,HistorySize=60;
@@ -120,13 +121,25 @@ partial class MainWindow : Window
         SortTimeBtn.Content=T("修改时间","Modified")+(sortField==1?arrow:"");
         SortSizeBtn.Content=T("大小","Size")+(sortField==2?arrow:"");
     }
+    static string FormatSpaceSize(long bytes)
+    {
+        if(bytes<1048576)return $"{bytes/1024d:0.#} KB";
+        if(bytes<1073741824)return $"{bytes/1048576d:0.##} MB";
+        return $"{bytes/1073741824d:0.##} GiB";
+    }
     void RenderSpace()
     {
         if(lastFreeGiB is not double free){Space.Text="";return;}
-        var usage=lastQuotaGiB is >0
-            ?T($"已用 {lastUsedGiB:0.###} GiB\n上限 {lastQuotaGiB:0.###} GiB",$"Used {lastUsedGiB:0.###} GiB\nQuota {lastQuotaGiB:0.###} GiB")
-            :T("未限制空间","Unlimited quota");
-        Space.Text=T($"磁盘可用 {free:N1} GiB\n{usage}",$"Disk free {free:N1} GiB\n{usage}");
+        var usedText=FormatSpaceSize(lastUsedBytes??0);
+        if(lastQuotaGiB is >0){
+            Space.Text=T(
+                $"已用 {usedText} / 上限 {lastQuotaGiB:0.###} GiB\n磁盘可用 {free:N1} GiB",
+                $"Used {usedText} / Cap {lastQuotaGiB:0.###} GiB\nDisk free {free:N1} GiB");
+        }else{
+            Space.Text=T(
+                $"已用 {usedText} / 可用 {free:N1} GiB\n未限制空间",
+                $"Used {usedText} / Free {free:N1} GiB\nUnlimited quota");
+        }
     }
     void RenderSnapshotHeader()
     {
@@ -215,6 +228,7 @@ partial class MainWindow : Window
             TaskbarProgress.ProgressState=System.Windows.Shell.TaskbarItemProgressState.None;
         }
     }
+    public void ResetAndLoadHistory(){path.Clear();historyPage=0;LoadHistory();}
     public async void LoadHistory(bool paging=false)
     {
         var p=app.Plan;
@@ -227,7 +241,7 @@ partial class MainWindow : Window
         Timeline.ItemsSource=null;
         BindSources(p?.Sources,markStopped:false);
         roots=[];snapshot=null;
-        lastFreeGiB=lastUsedGiB=lastQuotaGiB=null;
+        lastFreeGiB=lastQuotaGiB=null;lastUsedBytes=null;
         Location.Text=p?.Target??T("尚未设置","Not configured");Space.Text="";
         RenderSnapshotHeader();
         ShowEmpty(p==null
@@ -237,17 +251,17 @@ partial class MainWindow : Window
         try{
             if(p==null)return;
             var offset=historyPage*HistorySize;
-            var (snapshots,free,used,quota)=await Task.Run(()=>{
+            var (snapshots,free,usedBytes,quota)=await Task.Run(()=>{
                 IEnumerable<Snapshot> source=onlyChanged?History(p,0).Where(s=>s.HasChanges).Skip(offset):History(p,offset);
                 var history=source.Take(HistorySize+1).ToArray();
                 var freeVal=new DriveInfo(p.Target[..3]).AvailableFreeSpace/1073741824d;
-                var usedVal=p.QuotaBytes>0?UsedBytes(p)/1073741824d:0d;
+                var usedVal=UsedBytes(p);
                 var quotaVal=p.QuotaBytes/1073741824d;
                 return (history,freeVal,usedVal,quotaVal);
             });
             if(seq!=request)return;
             if(historyPage>0&&snapshots.Length==0){historyPage=0;_ = Dispatcher.InvokeAsync(()=>LoadHistory(true));return;}
-            lastFreeGiB=free;lastUsedGiB=used;lastQuotaGiB=quota;
+            lastFreeGiB=free;lastUsedBytes=usedBytes;lastQuotaGiB=quota;
             RenderSpace();
             Older.IsEnabled=snapshots.Length>HistorySize;
             Newer.IsEnabled=historyPage>0;
@@ -508,7 +522,13 @@ partial class MainWindow : Window
     {
         if(app.Busy||OwnedWindows.Cast<Window>().Any(w=>w is not HelpWindow and not LogWindow))return;
         var dialog=new SettingsDialog(app){Owner=this};
-        if(dialog.ShowDialog()==true){path.Clear();historyPage=0;LoadHistory();}
+        if(dialog.ShowDialog()==true){
+            if(dialog.MigrationTarget is string target){
+                app.MigrateRepository(target);
+                return;
+            }
+            path.Clear();historyPage=0;LoadHistory();
+        }
     }
     void RunClick(object sender,RoutedEventArgs e)=>app.Backup();
     void CancelClick(object sender,RoutedEventArgs e)=>app.Cancel();

@@ -22,7 +22,9 @@ partial class SettingsDialog : Window
     readonly Program app;
     static readonly int[] intervals=[0,15,30,60,1440];
     static readonly string[] langCodes=[L10n.Auto,L10n.Chinese,L10n.English];
+    string[] currentExcludes;
     bool syncingLang;
+    public string? MigrationTarget {get;private set;}
 
     internal SettingsDialog(Program owner)
     {
@@ -36,10 +38,11 @@ partial class SettingsDialog : Window
         if(p!=null){
             Quota.Text=(p.QuotaBytes/1073741824m).ToString("0.########");
             Target.Text=p.Target;
-            Excludes.Text=p.Excludes!=null?string.Join("; ",p.Excludes):string.Join("; ",Storage.DefaultExcludes);
+            currentExcludes=p.Excludes!=null?p.Excludes.ToArray():Storage.DefaultExcludes.ToArray();
             foreach(var s in p.Sources)Paths.Items.Add(s.Path);
+            MigrateButton.Visibility=Visibility.Visible;
         }else{
-            Excludes.Text=string.Join("; ",Storage.DefaultExcludes);
+            currentExcludes=Storage.DefaultExcludes.ToArray();
         }
         ApplyLanguage(p?.Speed??0,Array.IndexOf(intervals,p?.Minutes??60));
         UpdateSourceState();
@@ -65,16 +68,17 @@ partial class SettingsDialog : Window
             PlanHeading.Text=T("备份位置与计划","Destination & Schedule");
             TargetLabel.Text=T("统一备份位置（专用 NTFS 文件夹）","Backup Location (Dedicated NTFS Folder)");
             BrowseButton.Content=T("浏览…","Browse…");
+            MigrateButton.Content=T("迁移到…","Migrate…");
+            MigrateButton.ToolTip=T("将当前备份仓库中的全部历史快照和索引完整迁移到新磁盘的新目录（原目录安全保留）","Migrate all historical snapshots and SQLite index to a new empty NTFS folder on another drive (original folder stays untouched)");
             Target.Tag=T("选择专用 NTFS 空目录或已有备份目录","Select an empty NTFS folder or an existing repository");
             FreqLabel.Text=T("备份频率","Frequency");
             SpeedLabel.Text=T("性能模式","Performance");
             QuotaLabel.Text=T("空间上限","Storage Cap");
             QuotaHint.Text=T("GiB · 0 不限，支持小数","GiB · 0 = unlimited, decimals OK");
             ExcludesLabel.Text=T("排除规则","Exclusions");
-            ExcludePresetButton.Content=T("补全默认","Add Defaults");
-            ExcludePresetButton.ToolTip=T("补全默认排除规则（临时下载、办公锁文件、常见语言编译与缓存、影音渲染缓存），不删除自定义项","Merge built-in exclusion rules (temp downloads, Office/CAD locks, dev build caches, media render caches) without removing custom rules");
-            Excludes.Tag=T("已默认预填常见临时文件与缓存规则；分号分隔，目录仅匹配可在末尾加 /","Pre-filled with common temp/cache rules; semicolon-separated, add trailing / for folders only");
-            Excludes.ToolTip=T("按文件或文件夹名通配符排除，目录仅匹配可在末尾加 /；清空保存即可不排除任何文件","Wildcards by file or folder name; add trailing / for folders only. Clear and save to exclude nothing.");
+            EditExcludesButton.Content=T("编辑规则…","Edit Rules…");
+            EditExcludesButton.ToolTip=T("在独立列表中逐条查看、新增、编辑或删除排除规则","Open a dedicated editor to view, add, edit, or delete exclusion rules one by one");
+            UpdateExcludesSummary();
             LanguageLabel.Text=T("界面语言","Language");
             LanguageHint.Text=T("切换立即生效","Applies immediately");
             Login.Content=T("开机自动启动","Start automatically at Windows sign-in");
@@ -149,10 +153,47 @@ partial class SettingsDialog : Window
         if(!app.RestartAsAdmin())
             MessageBox.Show(this,T("已取消管理员权限授权。","Administrator elevation was cancelled."),T("提示","Notice"),MessageBoxButton.OK,MessageBoxImage.Information);
     }
-    void ApplyExcludePreset(object sender,RoutedEventArgs e)
+    void UpdateExcludesSummary()
     {
-        var merged=Storage.ParseExcludes(Excludes.Text+";"+string.Join(";",Storage.DefaultExcludes));
-        Excludes.Text=string.Join("; ",merged);
+        if(currentExcludes.Length==0){
+            ExcludesSummary.Text=T("未设置排除规则（备份全部文件）","No exclusion rules (all files backed up)");
+            ExcludesSummary.ToolTip=null;
+            return;
+        }
+        var preview=string.Join("; ",currentExcludes.Take(4));
+        if(currentExcludes.Length>4)preview+=" …";
+        ExcludesSummary.Text=T($"已启用 {currentExcludes.Length} 条：{preview}",$"{currentExcludes.Length} active: {preview}");
+        ExcludesSummary.ToolTip=string.Join(Environment.NewLine,currentExcludes);
+    }
+    void EditExcludesClick(object sender,RoutedEventArgs e)
+    {
+        var editor=new ExcludesDialog(currentExcludes){Owner=this};
+        if(editor.ShowDialog()==true){
+            currentExcludes=editor.ResultRules;
+            UpdateExcludesSummary();
+        }
+    }
+    void MigrateClick(object sender,RoutedEventArgs e)
+    {
+        if(app.Plan is not Plan plan)return;
+        if(app.Busy){
+            MessageBox.Show(this,T("请等待当前任务结束后再迁移备份仓库。","Please wait for the current task to finish before migrating."),T("任务正在进行中","Task in Progress"),MessageBoxButton.OK,MessageBoxImage.Information);
+            return;
+        }
+        if(app.Paused){
+            MessageBox.Show(this,T("当前已暂停任务，请先点击主窗口「继续」后再迁移。","Tasks are paused. Click Resume in the main window before migrating."),T("任务已暂停","Paused"),MessageBoxButton.OK,MessageBoxImage.Information);
+            return;
+        }
+        var dialog=new OpenFolderDialog{Title=T("选择新的专用 NTFS 空文件夹作为迁移目标","Select a new empty NTFS folder as migration destination")};
+        if(dialog.ShowDialog(this)!=true)return;
+        var dest=dialog.FolderName;
+        var confirm=MessageBox.Show(this,
+            T($"即将把当前备份仓库的全部历史快照和索引完整迁移到：\n{dest}\n\n• 迁移期间可随时取消，不会修改或删除原目录（{plan.Target}）。\n• 迁移完成后将自动切换到新备份位置；确认无误后你可手动删除原目录以释放空间。\n\n是否立即开始迁移？",
+              $"All historical snapshots and the SQLite index will be migrated to:\n{dest}\n\n• You can cancel anytime; the original folder ({plan.Target}) will NOT be modified or deleted.\n• Settings will automatically switch to the new folder once complete. You may manually delete the old folder afterwards to free disk space.\n\nStart migration now?"),
+            T("确认迁移备份仓库","Confirm Repository Migration"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.Yes);
+        if(confirm!=MessageBoxResult.Yes)return;
+        MigrationTarget=dest;
+        DialogResult=true;
     }
     void FrequencyChanged(object sender,SelectionChangedEventArgs e)=>Hour.Visibility=Freq.SelectedIndex==4?Visibility.Visible:Visibility.Collapsed;
     void PathsSelectionChanged(object sender,SelectionChangedEventArgs e)=>RemoveButton.IsEnabled=Paths.SelectedItems.Count>0;
@@ -209,7 +250,7 @@ partial class SettingsDialog : Window
                     T($"上限为 {gib} GiB。下次备份成功后，超限时将永久删除最早的时间点和不再使用的文件。是否启用？",
                       $"Quota set to {gib} GiB. Once exceeded on future backups, the oldest snapshots and unreferenced files will be permanently deleted. Enable this quota?"),
                     T("确认自动清理","Confirm Auto-Pruning"),MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-            var excludes=Storage.ParseExcludes(Excludes.Text);
+            var excludes=currentExcludes;
             var p=Storage.Configure(Target.Text.Trim(),Paths.Items.Cast<string>(),intervals[Freq.SelectedIndex],Hour.SelectedIndex,Login.IsChecked==true) with {
                 Speed=Speed.SelectedIndex,
                 QuotaBytes=quota,

@@ -6,7 +6,7 @@
 
 ReFilesForWindows is a local folder time-machine backup utility for Windows 10 and Windows 11. After backing up your documents, photos, and project folders to another drive, you can browse past folder states along a timeline or search across all retained snapshots by filename. Selected versions are restored to a separate directory without modifying your current files.
 
-**0.5.0 Preview** · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · SQLite · [MIT](LICENSE)
+**0.6.0 Preview** · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · SQLite · [MIT](LICENSE)
 
 [First Backup](#first-backup) · [Restoring Previous Versions](#restoring-previous-versions) · [Global Search](#global-search) · [Space Management](#space-management) · [Build & Package](#build--package-from-source)
 
@@ -29,10 +29,11 @@ ReFilesForWindows is a local folder time-machine backup utility for Windows 10 a
 | Control backup disk usage | Optional GiB quota automatically prunes the oldest snapshots when exceeded while retaining any file objects still referenced by newer snapshots. |
 | Verify backup readability | Run read-only integrity verification (SQLite index, delta/issue logs, and full SHA-256 verification of stored files and NTFS streams) from the timeline context menu or the Backup Logs window. |
 | Bilingual UI & installer | Automatically follows your Windows UI language (English or Simplified Chinese) and can be switched anytime in Settings with instant live reload. |
+| Safe repository migration | Outgrowing your backup drive? Click **Migrate…** in Settings to copy all snapshots, NTFS streams, issue logs, and rebuild the SQLite index on a new empty NTFS folder without touching the original repository. |
 
 ## First Backup
 
-Requires **Windows 10 (1809 or later) or Windows 11 x64** (primarily tested on Windows 11 x64). Release packages include both a **Standard Installer** (`ReFilesForWindows-0.5.0-安装版.exe`) and a **Portable Single-File Edition** (`ReFilesForWindows-0.5.0-免安装版.exe`). Both bundle the .NET 10 runtime and work out of the box without installing .NET Desktop Runtime. If you downloaded the source code, follow [Build & Package from Source](#build--package-from-source).
+Requires **Windows 10 (1809 or later) or Windows 11 x64** (primarily tested on Windows 11 x64). Release packages include both a **Standard Installer** (`ReFilesForWindows-0.6.0-安装版.exe`) and a **Portable Single-File Edition** (`ReFilesForWindows-0.6.0-免安装版.exe`). Both bundle the .NET 10 runtime and work out of the box without installing .NET Desktop Runtime. If you downloaded the source code, follow [Build & Package from Source](#build--package-from-source).
 
 1. **Add or remove sources.** Open **Settings**, click **Add Folder** in the left **Backup Sources** panel, and select local NTFS directories such as `D:\Documents` and `D:\Photos`. Source folders must not overlap each other. Removing a source stops future backups while preserving all previously saved history (stopped sources move to the bottom of the sidebar with a badge and can be hidden).
 2. **Choose destination & schedule.** On the right panel, select a dedicated empty NTFS folder on another physical drive (e.g., `E:\ReFiles`), configure schedule, performance mode, optional space quota, exclusion rules, and optional VSS. The destination must not overlap any source.
@@ -122,11 +123,11 @@ winget install JRSoftware.InnoSetup
 ./build.ps1 -Test -Installer
 
 # 3. Launch the portable executable directly
-./artifacts/ReFilesForWindows-0.5.0-免安装版.exe
+./artifacts/ReFilesForWindows-0.6.0-免安装版.exe
 ```
 
-- **Portable Single-File Edition**: `artifacts/ReFilesForWindows-0.5.0-免安装版.exe` — self-contained single executable for Windows 10 (1809+) / 11 x64, no .NET runtime installation required. Exit any running tray instance before overwriting with a newer build.
-- **Standard Installer**: `artifacts/ReFilesForWindows-0.5.0-安装版.exe` — built with [Inno Setup 6](installer/ReFilesForWindows.iss); bundles .NET 10, supports custom install directory, desktop & Start Menu shortcuts, standard Windows uninstall (preserving user backups and cleaning startup entries), and automatically stops running tray instances during upgrade/uninstall. Every GitHub push also runs the full regression suite and uploads both packages as GitHub Actions artifacts.
+- **Portable Single-File Edition**: `artifacts/ReFilesForWindows-0.6.0-免安装版.exe` — self-contained single executable for Windows 10 (1809+) / 11 x64, no .NET runtime installation required. Exit any running tray instance before overwriting with a newer build.
+- **Standard Installer**: `artifacts/ReFilesForWindows-0.6.0-安装版.exe` — built with [Inno Setup 6](installer/ReFilesForWindows.iss); bundles .NET 10, supports custom install directory, desktop & Start Menu shortcuts, standard Windows uninstall (preserving user backups and cleaning startup entries), and automatically stops running tray instances during upgrade/uninstall. Every GitHub push also runs the full regression suite and uploads both packages as GitHub Actions artifacts.
 - To build a tiny (~1 MB) framework-dependent executable when `.NET 10 Desktop Runtime x64` is already installed, run `./build.ps1 -FrameworkDependent`.
 - Uses Windows' built-in `winsqlite3.dll` with zero third-party NuGet package dependencies.
 
