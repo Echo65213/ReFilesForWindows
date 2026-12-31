@@ -188,14 +188,24 @@ public sealed class ShadowSet : IDisposable
         return relative.Length==0?device+"\\":device+"\\"+relative;
     }
 
-    public void Complete(CancellationToken token)
+    public string? Complete(CancellationToken token)
     {
-        if(disposed||backup==IntPtr.Zero||!prepared||completed)return;
-        completed=true;
+        if(disposed||backup==IntPtr.Zero||!prepared||completed)return null;
+        // The SQLite commit is durable. Report writer/cleanup failures without replaying the backup.
+        var warnings=new List<string>();
         try{
-            int hr=Slot<FnAsync>(backup,27)(backup,out var doneAsync);
-            if(hr>=0&&doneAsync!=IntPtr.Zero)WaitAsync(doneAsync,token,L10n.T("完成 VSS 备份","Complete VSS backup"));
-        }catch{}
+            CheckVss(Slot<FnAsync>(backup,27)(backup,out var doneAsync),L10n.T("通知写入器","Notify writers"));
+            WaitAsync(doneAsync,token,L10n.T("完成 VSS 备份","Complete VSS backup"));
+            completed=true;
+        }catch(Exception ex){warnings.Add(ex.Message);}
+        if(setId!=Guid.Empty){
+            try{
+                CheckVss(Slot<FnDelete>(backup,39)(backup,setId,VssObjectSnapshotSet,true,out _,out _),
+                    L10n.T("释放本次快照集","Release current shadow set"));
+                setId=Guid.Empty;
+            }catch(Exception ex){warnings.Add(ex.Message);}
+        }
+        return warnings.Count==0?null:L10n.T("备份已提交，VSS 警告：","Backup committed with VSS warnings: ")+string.Join(" · ",warnings);
     }
 
     public void Dispose()
@@ -241,7 +251,7 @@ public sealed class ShadowSet : IDisposable
 
     static void WaitAsync(IntPtr asyncPtr,CancellationToken token,string step)
     {
-        if(asyncPtr==IntPtr.Zero)return;
+        if(asyncPtr==IntPtr.Zero)throw new IOException(step+L10n.T("：缺少异步操作句柄",": missing async operation handle"));
         try{
             var wait=Slot<FnWait>(asyncPtr,4);
             var query=Slot<FnQueryStatus>(asyncPtr,5);

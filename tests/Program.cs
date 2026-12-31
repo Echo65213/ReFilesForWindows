@@ -622,3 +622,65 @@ var migPrunedDb=Path.Combine(migPrunedDest,"database");
 Directory.Move(migPrunedDb,migPrunedDb+"_check");
 Check(History(migPrunedPlan).First().Id==migPrunedHist.First().Id&&
       File.Exists(At(History(migPrunedPlan).First(),@"quotaSrc\shared")),"裁剪后迁移的仓库（含 baseline 与旧共享对象）可独立重建索引并读取");
+
+var cancelTarget=Dir("CancelMigration");
+var otherFile=Path.Combine(cancelTarget,"unrelated.txt");
+using(var abort=new CancellationTokenSource()){
+    var migration=new Engine(abort.Token,_=>{
+        if(!Directory.EnumerateDirectories(cancelTarget,"*.partial").Any())return;
+        File.WriteAllText(otherFile,"independent");
+        abort.Cancel();
+    });
+    try{migration.Migrate(migPlan1,cancelTarget);throw new Exception("迁移未取消");}
+    catch(OperationCanceledException){}
+}
+Check(File.ReadAllText(otherFile)=="independent"&&Directory.EnumerateFileSystemEntries(cancelTarget).Count()==1,
+    "取消迁移仅清理暂存目录，保留同时写入的无关文件");
+var truncated=Path.Combine(Root(migPlan1,ms1.Id),"changes.jsonl");
+var savedLog=File.ReadAllBytes(truncated);
+File.WriteAllLines(truncated,File.ReadAllLines(truncated).Take(1));
+Reject(()=>Job().Migrate(migPlan1,Dir("truncated")),"迁移拒绝可解析但被截断的原始增量日志");
+File.WriteAllBytes(truncated,savedLog);
+var damagedObject=At(ms2,@"MigSrc\locked.txt");
+var modifiedTime=File.GetLastWriteTimeUtc(damagedObject);
+File.SetAttributes(damagedObject,FileAttributes.Normal);
+File.WriteAllText(damagedObject,"lock-XX");
+File.SetLastWriteTimeUtc(damagedObject,modifiedTime);
+File.SetAttributes(damagedObject,FileAttributes.ReadOnly);
+Reject(()=>Job().Backup(migPlan1),"同长度同时间戳的历史正文损坏时拒绝复用");
+Reject(()=>Job().Migrate(migPlan1,Dir("badBody")),"迁移逐对象拒绝正文损坏");
+Check(History(migPlan1).Count()==2,"损坏未发布新快照");
+Check(HistorySources(searchPlan,default).Length==2&&
+    HistoryPage(searchPlan,searchPlan.Sources[0],false,1,2,default).Select(x=>x.Id)
+        .SequenceEqual(History(searchPlan).Skip(1).Take(2).Select(x=>x.Id)),"按来源 SQL 分页与历史顺序一致");
+Check(HistoryPage(manyPlan,manyPlan.Sources[0],true,0,60,default).Length==2,"仅看有变化在分页前过滤");
+Check(ListFolder(manyPlan,newest,["many"],default,0,2,"测'",2,true).First().Name=="测'0.txt",
+    "目录按大小排序并按名称筛选后分页");
+
+var locks=Dir("LockedBatch");
+var lockPlan=Configure(Dir("BatchRepo"),[locks],0,0,false);
+var heldFiles=Enumerable.Range(0,8).Select(i=>File.Open(Path.Combine(locks,i+".txt"),FileMode.CreateNew,FileAccess.Write,FileShare.None)).ToArray();
+try{
+    var retryTime=System.Diagnostics.Stopwatch.StartNew();
+    var batchResult=Job().Backup(lockPlan);
+    Check(batchResult.Skipped==heldFiles.Length&&retryTime.ElapsedMilliseconds<8000,"大量锁定文件共享重试等待");
+}finally{foreach(var handle in heldFiles)handle.Dispose();}
+
+var orphanSource=Dir("Orphan");
+var orphanPlan=Configure(Dir("OrphanRepo"),[orphanSource],0,0,false) with {Speed=2};
+var orphanFile=Path.Combine(orphanSource,"large.dat");
+using(var stream=File.Create(orphanFile))stream.SetLength(64L<<20);
+var orphanKey=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(orphanFile)));
+var orphanCache=Dir(@"OrphanRepo\.resume");
+File.WriteAllText(Path.Combine(orphanCache,orphanKey+".data"),"unverified");
+var orphanJob=Job();
+Check(orphanJob.Backup(orphanPlan).Copied==1&&orphanJob.CacheWarning!=null&&
+    File.ReadAllText(Directory.EnumerateFiles(orphanCache,"*.orphan").Single())=="unverified"&&Job().Backup(orphanPlan).Linked==1,
+    "孤立断点安全隔离，重建后可继续备份");
+var cachedBody=At(History(orphanPlan).First(),@"Orphan\large.dat");
+var originalTime=File.GetLastWriteTimeUtc(cachedBody);
+File.SetAttributes(cachedBody,FileAttributes.Normal);
+using(var changed=File.OpenWrite(cachedBody))changed.WriteByte(42);
+File.SetLastWriteTimeUtc(cachedBody,originalTime);
+File.SetAttributes(cachedBody,FileAttributes.ReadOnly);
+Reject(()=>Job().Backup(orphanPlan),"大文件正文同长度篡改令校验缓存失效");

@@ -73,7 +73,7 @@ partial class SettingsDialog : Window
             TargetLabel.Text=T("统一备份位置（专用 NTFS 文件夹）","Backup Location (Dedicated NTFS Folder)");
             BrowseButton.Content=T("浏览…","Browse…");
             MigrateButton.Content=T("迁移到…","Migrate…");
-            MigrateButton.ToolTip=T("将当前备份仓库中的全部历史快照和索引完整迁移到新磁盘的新目录（原目录安全保留）","Migrate all historical snapshots and SQLite index to a new empty NTFS folder on another drive (original folder stays untouched)");
+            MigrateButton.ToolTip=T("将当前备份仓库中的全部历史快照和索引完整迁移到新磁盘的新目录（原目录安全保留）","Migrate all historical snapshots and SQLite index to a new empty NTFS folder on another drive (original repository retained)");
             Target.Tag=T("选择专用 NTFS 空目录或已有备份目录","Select an empty NTFS folder or an existing repository");
             FreqLabel.Text=T("备份频率","Frequency");
             SpeedLabel.Text=T("性能模式","Performance");
@@ -200,8 +200,8 @@ partial class SettingsDialog : Window
             return;
         }
         var confirm=MessageBox.Show(this,
-            T($"即将把当前备份仓库的全部历史快照和索引完整迁移到：\n{dest}\n\n• 迁移期间可随时取消，不会修改或删除原目录（{plan.Target}）。\n• 迁移完成后将自动切换到新备份位置；确认无误后你可手动删除原目录以释放空间。\n\n是否立即开始迁移？",
-              $"All historical snapshots and the SQLite index will be migrated to:\n{dest}\n\n• You can cancel anytime; the original folder ({plan.Target}) will NOT be modified or deleted.\n• Settings will automatically switch to the new folder once complete. You may manually delete the old folder afterwards to free disk space.\n\nStart migration now?"),
+            T($"即将把当前备份仓库的全部历史快照和索引完整迁移到：\n{dest}\n\n• 迁移期间可随时取消，保留原仓库（{plan.Target}）。\n• 迁移完成后将自动切换到新备份位置；确认无误后你可手动删除原目录以释放空间。\n\n是否立即开始迁移？",
+              $"All historical snapshots and the SQLite index will be migrated to:\n{dest}\n\n• You can cancel anytime; the original folder ({plan.Target}) will be retained.\n• Settings will automatically switch to the new folder once complete. You may manually delete the old folder afterwards to free disk space.\n\nStart migration now?"),
             T("确认迁移备份仓库","Confirm Repository Migration"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.Yes);
         if(confirm!=MessageBoxResult.Yes)return;
         MigrationTarget=dest;

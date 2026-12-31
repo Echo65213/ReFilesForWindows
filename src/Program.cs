@@ -269,7 +269,7 @@ sealed class Program : Application
             window?.ResetAndLoadHistory();
             var detail=T(
                 $"备份仓库已完整迁移并自动切换到新位置：\n{nextPlan.Target}\n\n所有历史时间点、文件版本与索引均已校验保留。\n原备份目录（{oldTarget}）未被删除，确认浏览和取回正常后，可自行手动删除原目录释放旧盘空间。",
-                $"Backup repository has been migrated and activated at:\n{nextPlan.Target}\n\nAll snapshots, versions, and the SQLite index are intact.\nThe original folder ({oldTarget}) was left untouched; after verifying everything works, you may manually delete it to reclaim disk space.");
+                $"Backup repository has been migrated and activated at:\n{nextPlan.Target}\n\nAll snapshots, versions, and the SQLite index are intact.\nThe original folder ({oldTarget}) was retained; after verifying everything works, you may manually delete it to reclaim disk space.");
             string title=T("备份仓库迁移完成","Migration Complete");
             if(window!=null)MessageBox.Show(window,detail,title,MessageBoxButton.OK,MessageBoxImage.Information);
             else tray?.ShowBalloonTip(5000,title,msg,Forms.ToolTipIcon.Info);
@@ -317,9 +317,13 @@ sealed class Program : Application
         },taskName:scheduled?T("定时备份","Scheduled backup"):T("手动备份","Manual backup"),backup:true,scheduled:scheduled,notifyBackup:!scheduled,onBackupDone:(engine,msg)=>{
             if(produced is not Snapshot s)return;
             if(!s.Partial){
-                if(scheduled)return;
+                if(scheduled){
+                    if(engine.CacheWarning!=null)
+                        tray?.ShowBalloonTip(5000,"ReFilesForWindows",engine.CacheWarning,Forms.ToolTipIcon.Warning);
+                    return;
+                }
                 if(engine.CacheWarning!=null){
-                    string warnTitle=T("备份完成，清理未完成","Backup Finished (Cleanup Pending)");
+                    string warnTitle=T("备份完成，有警告","Backup Finished with Warnings");
                     if(window!=null)MessageBox.Show(window,msg,warnTitle,MessageBoxButton.OK,MessageBoxImage.Warning);
                     else tray?.ShowBalloonTip(5000,warnTitle,msg,Forms.ToolTipIcon.Warning);
                 }else if(window!=null){
@@ -394,10 +398,19 @@ sealed class Program : Application
             else {Schedule(!backup);Changed?.Invoke();if(backup)window?.LoadHistory();}
         }
         if(succeeded&&!exiting){
-            if(onBackupDone!=null){onBackupDone(engine,Message);return;}
+            if(onBackupDone!=null){
+                try{onBackupDone(engine,Message);}
+                catch(Exception ex){
+                    Message=T("任务已执行，更新设置或界面失败：","Task finished, settings or UI update failed: ")+ex.Message;
+                    Changed?.Invoke();
+                    if(window!=null)MessageBox.Show(window,Message,"ReFilesForWindows",MessageBoxButton.OK,MessageBoxImage.Warning);
+                    else tray?.ShowBalloonTip(5000,"ReFilesForWindows",Message,Forms.ToolTipIcon.Warning);
+                }
+                return;
+            }
             if(summary!=null){
                 bool warning=notifyBackup&&engine.CacheWarning!=null;
-                string title=notifyBackup?(warning?T("备份完成，清理未完成","Backup Finished (Cleanup Pending)"):T("备份完成","Backup Complete")):T("复制完成","Copy Complete");
+                string title=notifyBackup?(warning?T("备份完成，有警告","Backup Finished with Warnings"):T("备份完成","Backup Complete")):T("复制完成","Copy Complete");
                 if(window!=null)MessageBox.Show(window,summary,title,MessageBoxButton.OK,warning?MessageBoxImage.Warning:MessageBoxImage.Information);
                 else tray?.ShowBalloonTip(5000,title,Message,warning?Forms.ToolTipIcon.Warning:Forms.ToolTipIcon.Info);
             }

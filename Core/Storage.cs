@@ -84,9 +84,13 @@ public static class Storage
         int code=Marshal.GetLastWin32Error();
         return new IOException(p+" · "+new Win32Exception(code).Message,unchecked((int)(0x80070000u|(uint)code)));
     }
+    internal static string NativePath(string path)=>
+        path.Length>=248&&Path.IsPathFullyQualified(path)&&!path.StartsWith(@"\\",StringComparison.Ordinal)
+            ?@"\\?\"+path:path;
+
     public static SafeFileHandle Open(string path,bool pin=false)
     {
-        var h=CreateFileW(path,128,pin?3u:7u,IntPtr.Zero,3,0x02200000,IntPtr.Zero);
+        var h=CreateFileW(NativePath(path),128,pin?3u:7u,IntPtr.Zero,3,0x02200000,IntPtr.Zero);
         if(h.IsInvalid){
             var ex=Error(path);
             h.Dispose();
@@ -103,7 +107,7 @@ public static class Storage
     public static string DirId(string p){using var h=Open(p);return Stat(h).Id;}
     public static void Link(string to,string from)
     {
-        if(!CreateHardLinkW(to,from,IntPtr.Zero))throw Error(to);
+        if(!CreateHardLinkW(NativePath(to),NativePath(from),IntPtr.Zero))throw Error(to);
     }
     public static string Name(string n)
     {
@@ -123,7 +127,7 @@ public static class Storage
     public static StreamPart[] Streams(string path)
     {
         List<StreamPart>? parts=null;
-        var handle=FindFirstStreamW(path,0,out var stream,0);
+        var handle=FindFirstStreamW(NativePath(path),0,out var stream,0);
         if(handle==new IntPtr(-1)||handle==IntPtr.Zero)throw Error(path);
         try{
             do{
@@ -314,6 +318,25 @@ public static class Storage
         using var reader=new DirectoryIndex(p.Target);
         foreach(var snapshot in reader.History(skip))yield return snapshot;
     }
+    public static Source[] HistorySources(Plan plan,CancellationToken ct)
+    {
+        if(!History(plan).Any())return [];
+        using(var reader=new DirectoryIndex(plan.Target)){
+            if(!reader.NeedsUpgrade)return reader.Sources(ct);
+        }
+        using var guard=WriterLock(plan.Target);
+        using var upgraded=new DirectoryIndex(plan.Target,true);
+        return upgraded.Sources(ct);
+    }
+
+    public static Snapshot[] HistoryPage(Plan plan,Source? source,bool changes,int offset,int count,CancellationToken ct)
+    {
+        CheckRepo(plan);
+        if(!File.Exists(DirectoryIndex.Database(plan.Target)))return [];
+        using var db=new DirectoryIndex(plan.Target);
+        return db.Page(source,changes,offset,count,ct);
+    }
+
     public static BackupIssue[] Issues(Plan p,string snapshotId)
     {
         CheckRepo(p);

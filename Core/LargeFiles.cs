@@ -42,12 +42,26 @@ public sealed partial class Engine
         var key=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(logicalPath)));
         var data=Path.Combine(cache,key+".data");
         var meta=Path.Combine(cache,key+".json");
-        Checkpoint? state=File.Exists(meta)?Read<Checkpoint>(meta):null;
+        Checkpoint? state=null;
+        if(File.Exists(meta)){
+            using var held=Open(meta,true);
+            Stat(held);
+            try{
+                if(new FileInfo(meta).Length<=4*1024*1024)
+                    state=System.Text.Json.JsonSerializer.Deserialize<Checkpoint>(File.ReadAllBytes(meta));
+            }
+            catch(System.Text.Json.JsonException){state=null;}
+        }
         if(File.Exists(data)){
             using var h=Open(data);
             var stat=Stat(h);
-            if(state==null||stat.Id!=state.Data)throw new IOException(L10n.T("续传缓存身份异常：","Resume cache identity mismatch: ")+data);
-            if(stat.Links>1||state.Source!=identity||state.Size!=length||Streams(data).Length>0){
+            if(state==null||stat.Id!=state.Data){
+                // Never truncate a file whose ownership cannot be confirmed.
+                h.Dispose();
+                File.Move(data,data+"."+Guid.NewGuid().ToString("N")+".orphan");
+                CacheWarning??=L10n.T("已隔离无效断点并重新备份：","Invalid checkpoint isolated, file restarted: ")+logicalPath;
+                state=null;
+            }else if(stat.Links>1||state.Source!=identity||state.Size!=length||Streams(data).Length>0){
                 h.Dispose();
                 TemporaryTree.Remove(data);
                 state=null;
@@ -121,6 +135,7 @@ public sealed partial class Engine
         try{
             var cache=Path.Combine(target,".resume");
             if(!Directory.Exists(cache))return;
+            using var pin=Open(CheckDir(cache),true);
             var key=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(logicalPath)));
             var data=Path.Combine(cache,key+".data");
             if(File.Exists(data))TemporaryTree.Remove(data);
@@ -141,8 +156,13 @@ public sealed partial class Engine
                 File.Delete(Path.Combine(cachePath,key+".json"));
             }
         }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
-            CacheWarning=L10n.T("快照已提交，续传缓存未完全清理：","Snapshot committed; resume cache could not be fully cleared: ")+ex.Message;
+            AddWarning(L10n.T("快照已提交，续传缓存未完全清理：","Snapshot committed; resume cache could not be fully cleared: ")+ex.Message);
         }
     }
+    void AddWarning(string warning)
+    {
+        CacheWarning=CacheWarning==null?warning:CacheWarning+Environment.NewLine+warning;
+    }
+
     public string? CacheWarning {get;private set;}
 }

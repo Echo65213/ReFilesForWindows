@@ -66,9 +66,10 @@ internal sealed partial class DirectoryIndex : IDisposable
     internal record Delta(string Parent,string Name,Entry? Item);
     public static string Database(string target)=>Path.Combine(target,"database","catalog.db");
 
-    public DirectoryIndex(string target,bool writer=false)
+    public DirectoryIndex(string target,bool writer=false,string? stagedIdentity=null)
     {
         this.target=target;
+        string identity=stagedIdentity??DirId(target);
         var path=Database(target);
         if(writer)Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         CheckDir(Path.GetDirectoryName(path)!);
@@ -83,26 +84,75 @@ internal sealed partial class DirectoryIndex : IDisposable
             Check(sqlite3_busy_timeout(db,5000));
             Exec("PRAGMA trusted_schema=OFF;PRAGMA cache_size=-4096;PRAGMA temp_store=FILE;");
             var version=Number("PRAGMA user_version");
+            if(version!=0&&Scalar("SELECT identity FROM repository")!=identity)
+                throw new IOException(L10n.T("仓库身份不匹配","Repository identity mismatch"));
             if(writer){
-                if(version is not (0 or 3 or 4))throw new IOException(L10n.T("索引版本不受支持","Unsupported index schema version"));
+                if(version is not (0 or 3 or 4 or 5))throw new IOException(L10n.T("索引版本不受支持","Unsupported index schema version"));
                 if(version==0)Exec("PRAGMA auto_vacuum=FULL");
                 if(Scalar("PRAGMA journal_mode=WAL")!="wal")throw new IOException(L10n.T("无法启用 SQLite WAL","Failed to enable SQLite WAL mode"));
                 Exec("PRAGMA synchronous=FULL;");
                 if(version==0){
                     Exec("BEGIN IMMEDIATE;"+Schema);
-                    Run("INSERT INTO repository VALUES(?)",DirId(target));
+                    Run("INSERT INTO repository VALUES(?)",identity);
                     Exec("COMMIT");
                     version=4;
                 }else if(version==3){
                     Exec("BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS issues(seq INTEGER NOT NULL, idx INTEGER NOT NULL, item TEXT NOT NULL, PRIMARY KEY(seq, idx)); PRAGMA user_version=4; COMMIT;");
                     version=4;
                 }
+                if(version==4){
+                    UpgradeCatalog();
+                    version=5;
+                }
             }
-            if(version is not (3 or 4)||Scalar("SELECT identity FROM repository")!=DirId(target))
+            if(version is not (3 or 4 or 5))
                 throw new IOException(L10n.T("索引版本或仓库身份不匹配","Index version or repository identity mismatch"));
             schemaVersion=version;
             seq=Number("SELECT coalesce(max(seq),0) FROM snapshots");
         }catch{Dispose();throw;}
+    }
+
+    internal bool NeedsUpgrade=>schemaVersion<5;
+    void UpgradeCatalog()
+    {
+        Exec("""
+            BEGIN IMMEDIATE;
+            CREATE TABLE snapshot_sources(seq INTEGER NOT NULL,path TEXT NOT NULL,identity TEXT NOT NULL,alias TEXT NOT NULL,changed INTEGER NOT NULL,PRIMARY KEY(seq,path));
+            CREATE INDEX source_path ON snapshot_sources(path COLLATE NOCASE,seq DESC);
+            CREATE INDEX source_identity ON snapshot_sources(identity,seq DESC);
+            CREATE TABLE verified(object_key TEXT PRIMARY KEY,stamp INTEGER NOT NULL,due INTEGER NOT NULL) WITHOUT ROWID;
+            ALTER TABLE versions ADD COLUMN modified INTEGER;
+            ALTER TABLE versions ADD COLUMN size INTEGER;
+            ALTER TABLE versions ADD COLUMN folded TEXT;
+            """);
+        var heads=Bind("SELECT seq,header FROM snapshots",[]);
+        try{
+            while(Row(heads))IndexSources(sqlite3_column_int64(heads,0),Parse<Snapshot>(Text(heads,1)));
+        }finally{sqlite3_reset(heads);}
+        var rows=Bind("SELECT row_id,entry FROM versions ORDER BY row_id",[]);
+        try{
+            while(Row(rows)){
+                var entry=Parse<Entry>(Text(rows,1));
+                Run("UPDATE versions SET modified=?,size=?,folded=? WHERE row_id=?",
+                    entry.Modified.Ticks,entry.Length,entry.Name.ToUpperInvariant(),sqlite3_column_int64(rows,0));
+            }
+        }finally{sqlite3_reset(rows);}
+        Exec("PRAGMA user_version=5; COMMIT");
+    }
+    void IndexSources(long number,Snapshot snapshot)
+    {
+        foreach(var src in snapshot.Plan.Sources)
+            Run("INSERT INTO snapshot_sources VALUES(?,?,?,?,?)",number,src.Path,src.Identity,src.Alias,snapshot.HasChanges?1:0);
+    }
+    internal bool IsVerified(Entry item,long change)=>
+        Number("SELECT EXISTS(SELECT 1 FROM verified WHERE object_key=? AND stamp=? AND due>?)",
+            item.ObjectKey,change,DateTime.UtcNow.Ticks)!=0;
+
+    internal void RecordVerified(Entry item,long change)
+    {
+        // Stagger scheduled rechecks so a large first backup does not trigger another full read in one run.
+        var due=DateTime.UtcNow.AddDays(7+Random.Shared.NextDouble()*21);
+        Run("INSERT OR REPLACE INTO verified VALUES(?,?,?)",item.ObjectKey,change,due.Ticks);
     }
 
     void Check(int rc)
@@ -171,6 +221,44 @@ internal sealed partial class DirectoryIndex : IDisposable
             }
         }finally{sqlite3_finalize(stmt);}
     }
+    internal Source[] Sources(CancellationToken ct)
+    {
+        using var stop=ct.Register(()=>sqlite3_interrupt(db));
+        var stmt=Bind("SELECT path,alias,identity,max(seq) FROM snapshot_sources GROUP BY path,identity ORDER BY max(seq) DESC",[]);
+        var result=new List<Source>();
+        try{
+            while(Row(stmt)){
+                ct.ThrowIfCancellationRequested();
+                result.Add(new Source(Text(stmt),Text(stmt,1),Text(stmt,2)));
+            }
+        }finally{sqlite3_reset(stmt);}
+        return result.ToArray();
+    }
+
+    internal Snapshot[] Page(Source? source,bool changes,int offset,int count,CancellationToken ct)
+    {
+        using var stop=ct.Register(()=>sqlite3_interrupt(db));
+        string filter=source==null?"":"WHERE (path=? COLLATE NOCASE OR identity=?)";
+        if(changes)filter+=source==null?"WHERE changed=1":" AND changed=1";
+        object[] args=source==null?[count,offset]:[source.Path,source.Identity,count,offset];
+        var stmt=Bind($"""
+            SELECT header FROM snapshots WHERE seq IN (
+                SELECT DISTINCT seq FROM snapshot_sources {filter} ORDER BY seq DESC LIMIT ? OFFSET ?
+            ) ORDER BY seq DESC
+            """,args);
+        var result=new List<Snapshot>();
+        var identity=DirId(target);
+        try{
+            while(Row(stmt)){
+                ct.ThrowIfCancellationRequested();
+                var snap=Parse<Snapshot>(Text(stmt));
+                if(snap.Plan.Identity!=identity)throw new IOException(L10n.T("仓库身份不匹配","Repository identity mismatch"));
+                result.Add(snap);
+            }
+        }finally{sqlite3_reset(stmt);}
+        return result.ToArray();
+    }
+
     public BackupIssue[] Issues(string id)
     {
         if(schemaVersion<4)return [];
@@ -182,13 +270,22 @@ internal sealed partial class DirectoryIndex : IDisposable
         }finally{sqlite3_finalize(stmt);}
         return list.ToArray();
     }
-    public IEnumerable<Entry> Children(string id,string parent,CancellationToken ct,int skip=0)
+    public IEnumerable<Entry> Children(string id,string parent,CancellationToken ct,int skip=0,int limit=-1,string filter="",int sort=0,bool descending=false)
     {
         long at=Number("SELECT seq FROM snapshots WHERE id=?",id);
-        var stmt=Bind("""
-            SELECT entry FROM versions WHERE parent=? AND born<=? AND (ended IS NULL OR ended>?)
-            ORDER BY folder DESC,name LIMIT -1 OFFSET ?
-            """,[parent,at,at,skip],false);
+        using var stop=ct.Register(()=>sqlite3_interrupt(db));
+        string direction=descending?"DESC":"ASC";
+        string order=sort switch{
+            1=>"modified "+direction+", folded,name",
+            2=>"size "+direction+", folded,name",
+            _=>descending?"folded DESC,name DESC":"name"
+        };
+        string match=filter.Length==0?"":" AND instr(folded,?)>0";
+        object[] args=filter.Length==0?[parent,at,at,limit,skip]:[parent,at,at,filter.ToUpperInvariant(),limit,skip];
+        var stmt=Bind($"""
+            SELECT entry FROM versions WHERE parent=? AND born<=? AND (ended IS NULL OR ended>?){match}
+            ORDER BY folder DESC,{order} LIMIT ? OFFSET ?
+            """,args,false);
         try{
             while(Row(stmt)){
                 ct.ThrowIfCancellationRequested();
@@ -198,6 +295,10 @@ internal sealed partial class DirectoryIndex : IDisposable
             }
         }finally{sqlite3_finalize(stmt);}
     }
+
+    internal (long Snapshots,long Versions,long Issues,long Bytes) Inventory()=>
+        (Number("SELECT count(*) FROM snapshots"),Number("SELECT count(*) FROM versions"),
+         Number("SELECT count(*) FROM issues"),Number("SELECT coalesce(sum(bytes),0) FROM versions"));
 
     public void CheckIndex(Snapshot s)
     {
@@ -240,8 +341,9 @@ internal sealed partial class DirectoryIndex : IDisposable
         Run("UPDATE versions SET ended=? WHERE parent=? AND name=? AND ended IS NULL",seq,delta.Parent,delta.Name);
         if(delta.Item is Entry e){
             if(Name(e.Name)!=delta.Name)throw new IOException(L10n.T("版本记录名称不匹配","Version record name mismatch"));
-            Run("INSERT INTO versions(parent,name,born,folder,entry,bytes,log_bytes) VALUES(?,?,?,?,?,?,?)",
-                delta.Parent,delta.Name,seq,e.Folder?1:0,JsonSerializer.Serialize(e),checked(e.Length+(e.Streams?.Sum(x=>x.Length)??0)),encoded==0?JsonSerializer.SerializeToUtf8Bytes(delta).Length+Environment.NewLine.Length:encoded);
+            Run("INSERT INTO versions(parent,name,born,folder,entry,bytes,log_bytes,modified,size,folded) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                delta.Parent,delta.Name,seq,e.Folder?1:0,JsonSerializer.Serialize(e),checked(e.Length+(e.Streams?.Sum(x=>x.Length)??0)),encoded==0?JsonSerializer.SerializeToUtf8Bytes(delta).Length+Environment.NewLine.Length:encoded,
+                e.Modified.Ticks,e.Length,e.Name.ToUpperInvariant());
         }
     }
     public void Put(string parent,Entry entry)
@@ -297,10 +399,11 @@ internal sealed partial class DirectoryIndex : IDisposable
     }
     public void Commit(Snapshot snapshot)
     {
-        var dir=Root(snapshot.Plan,snapshot.Id);
+        var dir=Path.Combine(target,"versions",Name(snapshot.Id));
         var issueFile=Path.Combine(dir,"issues.jsonl");
         long bytes=new FileInfo(Path.Combine(dir,"snapshot.json")).Length+new FileInfo(Path.Combine(dir,"changes.jsonl")).Length+(File.Exists(issueFile)?new FileInfo(issueFile).Length:0);
         Run("INSERT INTO snapshots VALUES(?,?,?,?)",seq,snapshot.Id,JsonSerializer.Serialize(snapshot),bytes);
+        IndexSources(seq,snapshot);
         for(int i=0;i<pendingIssues.Count;i++)
             Run("INSERT INTO issues VALUES(?,?,?)",seq,i,JsonSerializer.Serialize(pendingIssues[i]));
         pendingIssues.Clear();
@@ -331,7 +434,7 @@ internal sealed partial class DirectoryIndex : IDisposable
         if(seq<floor-1){
             var anchor=Path.Combine(CheckDir(Root(p,latest.BaseId)),"baseline.jsonl");
             if(Hash(anchor)!=latest.BaseHash)throw new IOException(L10n.T("历史基线校验失败","Historical baseline checksum mismatch"));
-            Exec("BEGIN IMMEDIATE; DELETE FROM snapshots; DELETE FROM versions; DELETE FROM issues;");
+            Exec("BEGIN IMMEDIATE; DELETE FROM snapshots; DELETE FROM versions; DELETE FROM issues; DELETE FROM snapshot_sources; DELETE FROM verified;");
             seq=floor-1;
             foreach(var line in File.ReadLines(anchor)){
                 ct.ThrowIfCancellationRequested();

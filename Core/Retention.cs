@@ -80,6 +80,7 @@ internal sealed partial class DirectoryIndex
         Run("INSERT INTO garbage SELECT 'body',entry FROM versions WHERE ended<=? AND folder=0",s.First);
         Run("INSERT INTO garbage SELECT 'header',id FROM snapshots WHERE seq<?",s.First);
         Run("DELETE FROM versions WHERE ended<=?",s.First);
+        Run("DELETE FROM snapshot_sources WHERE seq<?",s.First);
         Run("DELETE FROM issues WHERE seq<?",s.First);
         Run("DELETE FROM snapshots WHERE seq<?",s.First);
     }
@@ -97,6 +98,7 @@ internal sealed partial class DirectoryIndex
                     var item=Text(stmt,1);
                     if(Text(stmt)=="body"){
                         var entry=Parse<Entry>(item);
+                        Run("DELETE FROM verified WHERE object_key=?",entry.ObjectKey);
                         var path=ObjectFile(plan.Target,entry);
                         if(!File.Exists(path))continue;
                         var bucket=CheckDir(Path.GetDirectoryName(path)!);

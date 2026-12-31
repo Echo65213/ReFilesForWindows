@@ -1,6 +1,4 @@
 using System.Buffers;
-using System.Diagnostics;
-using System.Security.Cryptography;
 using System.Text.Json;
 using static TimeBackup.Storage;
 
@@ -32,191 +30,124 @@ public sealed partial class Engine
         using var newPin=Open(dest,true);
 
         progress(L10n.T("正在检查原备份仓库…","Checking current backup repository…"));
-        var oldVersionsDir=Path.Combine(current.Target,"versions");
-        string[] snapIds=[];
-        if(Directory.Exists(oldVersionsDir)){
-            using(var oldCatalog=new DirectoryIndex(current.Target,true)){
-                oldCatalog.Recover(current,token);
-                oldCatalog.Collect(current);
+        using var source=new DirectoryIndex(current.Target,true);
+        source.Recover(current,token);
+        var inventory=source.Inventory();
+        var drive=new DriveInfo(dest[..3]);
+        var reserve=Math.Clamp(drive.TotalSize/50,1L<<30,10L<<30);
+        if(drive.AvailableFreeSpace-reserve<inventory.Bytes+Math.Max(64L<<20,inventory.Bytes/20))
+            throw new IOException(L10n.T("目标磁盘空间不足","Insufficient destination space"));
+
+        var next=current with {Target=dest,Identity=DirId(dest)};
+        using var stage=new TemporaryTree(dest);
+        Directory.CreateDirectory(stage.Location);
+        var staged=next with {Target=stage.Location};
+        using var guard=WriterLock(stage.Location);
+        var latest=source.History(0).FirstOrDefault();
+        long transferred=0;
+        string baseHash="";
+        long baseBytes=0;
+        if(latest!=null&&latest.BaseId.Length>0){
+            var dir=CheckDir(Root(current,latest.BaseId));
+            string newDir=Directory.CreateDirectory(Root(staged,latest.BaseId)).FullName;
+            baseHash=Rewrite(dir,newDir,"baseline.jsonl",latest.BaseHash);
+            baseBytes=new FileInfo(Path.Combine(newDir,"baseline.jsonl")).Length;
+        }
+        foreach(var snap in source.History(0)){
+            Limit(snap.Id);
+            string dir=CheckDir(Root(current,snap.Id));
+            var header=Read<Snapshot>(Path.Combine(dir,"snapshot.json"));
+            if(JsonSerializer.Serialize(header)!=JsonSerializer.Serialize(snap))
+                throw new IOException(L10n.T("快照头与索引不一致：","Snapshot header differs from index: ")+snap.Id);
+            var newDir=Directory.CreateDirectory(Root(staged,snap.Id)).FullName;
+            var hash=Rewrite(dir,newDir,"changes.jsonl",snap.RootHash);
+            if(snap.IssuesHash.Length>0){
+                string issues=Path.Combine(dir,"issues.jsonl");
+                using var held=Open(issues,true);
+                Stat(held);
+                File.Copy(issues,Path.Combine(newDir,"issues.jsonl"));
             }
-            snapIds=Directory.EnumerateDirectories(oldVersionsDir,"v3_*")
-                .Where(x=>File.Exists(Path.Combine(x,"snapshot.json")))
-                .Select(x=>Path.GetFileName(x))
-                .Order(StringComparer.Ordinal)
-                .ToArray();
+            bool usesBase=baseHash.Length>0&&snap.BaseId==latest!.BaseId;
+            Save(Path.Combine(newDir,"snapshot.json"),snap with {
+                Plan=snap.Plan with {Target=dest,Identity=next.Identity}, RootHash=hash,
+                BaseHash=usesBase?baseHash:snap.BaseHash,BaseBytes=usesBase?baseBytes:snap.BaseBytes
+            });
         }
 
-        // Gather all stored object files across ALL v3_* folders (including pruned snapshot dirs that still hold shared files).
-        var objects=new List<(string SnapId,string Bucket,string GuidName,string OldPath,long Length)>();
-        long totalBytes=0;
-        if(Directory.Exists(oldVersionsDir)){
-            foreach(var verDir in Directory.EnumerateDirectories(oldVersionsDir,"v3_*").Order(StringComparer.Ordinal)){
-                token.ThrowIfCancellationRequested();
-                var snapId=Path.GetFileName(verDir);
-                var filesDir=Path.Combine(verDir,"files");
-                if(!Directory.Exists(filesDir))continue;
-                foreach(var bucketDir in Directory.EnumerateDirectories(filesDir)){
-                    var bucket=Path.GetFileName(bucketDir);
-                    foreach(var filePath in Directory.EnumerateFiles(bucketDir)){
-                        token.ThrowIfCancellationRequested();
-                        var fi=new FileInfo(filePath);
-                        long len=fi.Length;
-                        foreach(var st in Streams(filePath))len=checked(len+st.Length);
-                        objects.Add((snapId,bucket,fi.Name,filePath,len));
-                        totalBytes=checked(totalBytes+len);
-                    }
-                }
-            }
+        progress(L10n.T("正在重建并核对新索引…","Rebuilding and checking the destination index…"));
+        using(var rebuilt=new DirectoryIndex(stage.Location,true,next.Identity)){
+            rebuilt.Recover(staged,token);
+            if(rebuilt.Inventory()!=inventory)
+                throw new IOException(L10n.T("迁移前后索引统计不一致","Repository inventory mismatch after migration"));
         }
-
-        // Verify destination disk has enough space (plus a 10% metadata cushion + reserve).
-        var destDrive=new DriveInfo(dest[..3]);
-        var reserve=Math.Clamp(destDrive.TotalSize/50,1L<<30,10L<<30);
-        long needed=checked(totalBytes+Math.Max(64L<<20,totalBytes/20));
-        if(destDrive.AvailableFreeSpace-needed<reserve)
-            throw new IOException(L10n.T(
-                $"目标磁盘空间不足：迁移约需 {needed/1073741824d:N2} GiB（含索引与安全余量）。",
-                $"Insufficient space on destination drive: migration requires approximately {needed/1073741824d:N2} GiB (including index and safety margin)."));
-
-        var newIdentity=DirId(dest);
-        var newPlan=current with {Target=dest,Identity=newIdentity};
-        bool committed=false;
+        Save(Path.Combine(stage.Location,"repository.json"),next.Identity);
+        Limit(L10n.T("正在完成迁移","Finishing migration"));
+        guard.Dispose();
+        // Publish without replacing any concurrent arrivals. Move only our own directories back on failure.
+        var moved=new Stack<(string Path,string Original,string Id)>();
         try{
-            if(snapIds.Length>0){
-                var newVersionsDir=Path.Combine(dest,"versions");
-                Directory.CreateDirectory(newVersionsDir);
-                var objectIdMap=new Dictionary<string,string>(objects.Count,StringComparer.Ordinal);
-                long migratedBytes=0;
+            foreach(var name in new[]{"versions","database"}){
+                var from=Path.Combine(stage.Location,name);
+                var to=Path.Combine(dest,name);
+                var id=DirId(from);
+                Directory.Move(from,to);
+                moved.Push((to,from,id));
+            }
+            File.Move(Path.Combine(stage.Location,"repository.json"),Path.Combine(dest,"repository.json"));
+        }catch{
+            foreach(var item in moved)
+                if(Directory.Exists(item.Path)&&DirId(item.Path)==item.Id)Directory.Move(item.Path,item.Original);
+            throw;
+        }
+        return next;
 
-                // Phase 1: Copy all immutable object payloads + NTFS alternate data streams.
-                foreach(var obj in objects){
+        string Rewrite(string dir,string newDir,string name,string expected)
+        {
+            var path=Path.Combine(dir,name);
+            using var pin=Open(path,true);
+            Stat(pin);
+            using var input=File.OpenRead(path);
+            if(Transfer(input,name,null)!=expected)
+                throw new IOException(L10n.T("原始日志校验失败：","Source log checksum mismatch: ")+path);
+            input.Position=0;
+            using var reader=new StreamReader(input);
+            using var file=new FileStream(Path.Combine(newDir,name),FileMode.CreateNew,FileAccess.ReadWrite);
+            using(var writer=new StreamWriter(file,leaveOpen:true)){
+                while(reader.ReadLine() is string line){
                     token.ThrowIfCancellationRequested();
-                    var targetBucket=Path.Combine(newVersionsDir,obj.SnapId,"files",obj.Bucket);
-                    Directory.CreateDirectory(targetBucket);
-                    var destFile=Path.Combine(targetBucket,obj.GuidName);
-                    var streams=Streams(obj.OldPath);
-                    DateTime modified;
-                    using(var srcPin=Open(obj.OldPath,true)){
-                        Stat(srcPin);
-                        modified=File.GetLastWriteTimeUtc(srcPin);
-                        using var input=new FileStream(obj.OldPath,FileMode.Open,FileAccess.Read,FileShare.Read,1,FileOptions.SequentialScan);
-                        using var output=new FileStream(destFile,FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.SequentialScan);
-                        while(true){
-                            long t0=Stopwatch.GetTimestamp();
-                            int n=input.Read(buffer,0,BufferSize);
-                            if(n<=0)break;
-                            output.Write(buffer,0,n);
-                            Measure(t0);
-                            migratedBytes+=n;
-                            Limit(obj.GuidName,n,migratedBytes,Math.Max(1,totalBytes));
-                        }
-                        output.Flush(true);
-                    }
-                    foreach(var st in streams){
-                        token.ThrowIfCancellationRequested();
-                        using var sIn=new FileStream(obj.OldPath+":"+st.Name,FileMode.Open,FileAccess.Read,FileShare.Read,1,FileOptions.SequentialScan);
-                        using var sOut=new FileStream(destFile+":"+st.Name,FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.SequentialScan);
-                        while(true){
-                            int n=sIn.Read(buffer,0,BufferSize);
-                            if(n<=0)break;
-                            sOut.Write(buffer,0,n);
-                            migratedBytes+=n;
-                            Limit(obj.GuidName,n,migratedBytes,Math.Max(1,totalBytes));
-                        }
-                        sOut.Flush(true);
-                    }
-                    File.SetLastWriteTimeUtc(destFile,modified);
-                    File.SetAttributes(destFile,FileAttributes.ReadOnly);
-                    using var created=Open(destFile);
-                    objectIdMap[obj.SnapId+"."+obj.GuidName]=Stat(created).Id;
-                }
-
-                // Phase 2: Rewrite baseline/delta logs with new NTFS file IDs and updated hashes.
-                progress(L10n.T("正在更新快照元数据…","Updating snapshot metadata…"));
-                var baseMap=new Dictionary<string,(string Hash,long Bytes)>(StringComparer.Ordinal);
-                Entry RewriteEntry(Entry e)
-                {
-                    if(e.Folder)return e;
-                    if(!objectIdMap.TryGetValue(e.ObjectKey,out var newFileId))
-                        throw new IOException(L10n.T("迁移时缺少历史文件对象：","Missing historical file object during migration: ")+e.ObjectKey);
-                    return e with {Index=newFileId};
-                }
-                string RewriteDeltaFile(string srcFile,string dstFile)
-                {
-                    using(var fs=new FileStream(dstFile,FileMode.CreateNew,FileAccess.Write,FileShare.None))
-                    using(var writer=new StreamWriter(fs)){
-                        foreach(var line in File.ReadLines(srcFile)){
-                            token.ThrowIfCancellationRequested();
-                            if(string.IsNullOrWhiteSpace(line))continue;
-                            var delta=JsonSerializer.Deserialize<DirectoryIndex.Delta>(line)
-                                ??throw new IOException(L10n.T("增量日志内容为空","Empty delta log record"));
-                            var updated=delta.Item==null?delta:delta with {Item=RewriteEntry(delta.Item)};
-                            writer.WriteLine(JsonSerializer.Serialize(updated));
-                        }
-                        writer.Flush();
-                        fs.Flush(true);
-                    }
-                    using var f=File.OpenRead(dstFile);
-                    return Convert.ToHexString(SHA256.HashData(f));
-                }
-
-                foreach(var snapId in snapIds){
-                    token.ThrowIfCancellationRequested();
-                    var oldSnapDir=Path.Combine(oldVersionsDir,snapId);
-                    var newSnapDir=Path.Combine(newVersionsDir,snapId);
-                    Directory.CreateDirectory(newSnapDir);
-                    var oldSnap=Read<Snapshot>(Path.Combine(oldSnapDir,"snapshot.json"));
-
-                    var oldBase=Path.Combine(oldSnapDir,"baseline.jsonl");
-                    if(File.Exists(oldBase)){
-                        var newBase=Path.Combine(newSnapDir,"baseline.jsonl");
-                        var baseHash=RewriteDeltaFile(oldBase,newBase);
-                        baseMap[snapId]=(baseHash,new FileInfo(newBase).Length);
-                    }
-
-                    var newRootHash=RewriteDeltaFile(Path.Combine(oldSnapDir,"changes.jsonl"),Path.Combine(newSnapDir,"changes.jsonl"));
-
-                    var oldIssues=Path.Combine(oldSnapDir,"issues.jsonl");
-                    if(File.Exists(oldIssues))File.Copy(oldIssues,Path.Combine(newSnapDir,"issues.jsonl"),false);
-
-                    string baseHashVal=oldSnap.BaseHash;
-                    long baseBytesVal=oldSnap.BaseBytes;
-                    if(oldSnap.BaseId.Length>0&&baseMap.TryGetValue(oldSnap.BaseId,out var mappedBase)){
-                        baseHashVal=mappedBase.Hash;
-                        baseBytesVal=mappedBase.Bytes;
-                    }
-
-                    var updatedSnap=oldSnap with {
-                        Plan=oldSnap.Plan with {Target=dest,Identity=newIdentity},
-                        RootHash=newRootHash,
-                        BaseHash=baseHashVal,
-                        BaseBytes=baseBytesVal
-                    };
-                    Save(Path.Combine(newSnapDir,"snapshot.json"),updatedSnap);
+                    var change=JsonSerializer.Deserialize<DirectoryIndex.Delta>(line)
+                        ??throw new IOException(L10n.T("无效的增量记录","Invalid delta record"));
+                    if(change.Item is {Folder:false} entry)change=change with {Item=CopyObject(entry)};
+                    writer.WriteLine(JsonSerializer.Serialize(change));
                 }
             }
+            file.Flush(true);
+            file.Position=0;
+            return Transfer(file,name,null);
+        }
 
-            // Phase 3: Write repository identity marker and rebuild SQLite catalog at destination.
-            progress(L10n.T("正在重建新位置 SQLite 索引…","Rebuilding SQLite index at destination…"));
-            var marker=Path.Combine(dest,"repository.json");
-            using(var mf=new FileStream(marker,FileMode.CreateNew)){
-                JsonSerializer.Serialize(mf,newIdentity);
-                mf.Flush(true);
+        Entry CopyObject(Entry entry)
+        {
+            Limit(entry.Name,0,transferred,inventory.Bytes);
+            string original=ObjectFile(current.Target,entry);
+            CheckDir(Path.GetDirectoryName(original)!);
+            using var pin=Open(original,true);
+            if(Stat(pin).Id!=entry.Index)throw new IOException(L10n.T("历史对象身份异常：","Object identity mismatch: ")+original);
+            string copy=ObjectFile(stage.Location,entry);
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            using(var input=File.OpenRead(original)){
+                if(input.Length!=entry.Length||Transfer(input,entry.Name,copy)!=entry.Hash)
+                    throw new IOException(L10n.T("原文件校验失败：","Source checksum mismatch: ")+original);
             }
-            if(snapIds.Length>0){
-                using var newCatalog=new DirectoryIndex(dest,true);
-                newCatalog.Recover(newPlan,token);
+            CheckOrCopyStreams(original,copy,entry.Streams);
+            using(var check=File.OpenRead(copy)){
+                if(check.Length!=entry.Length||Transfer(check,entry.Name,null)!=entry.Hash)
+                    throw new IOException(L10n.T("目标文件校验失败：","Destination checksum mismatch: ")+copy);
             }
-            committed=true;
-            return newPlan;
-        }finally{
-            if(!committed){
-                // Clean up partially written files in destination folder without touching the original repo.
-                try{
-                    foreach(var entry in Directory.EnumerateFileSystemEntries(dest))
-                        TemporaryTree.Remove(entry);
-                }catch{}
-            }
+            File.SetLastWriteTimeUtc(copy,entry.Modified);
+            File.SetAttributes(copy,FileAttributes.ReadOnly);
+            transferred+=entry.Length+(entry.Streams?.Sum(x=>x.Length)??0);
+            return entry with {Index=DirId(copy)};
         }
     }
 }

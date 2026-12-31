@@ -114,7 +114,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         using var catalog=new DirectoryIndex(target);
         foreach(var item in catalog.Children(Path.GetFileName(root),folder.Index,ct,skip))yield return item;
     }
-    public static IEnumerable<Entry> ListFolder(Plan p,Snapshot snapshot,string[] path,CancellationToken ct,int skip)
+    public static IEnumerable<Entry> ListFolder(Plan p,Snapshot snapshot,string[] path,CancellationToken ct,int skip,int limit=-1,string filter="",int sort=0,bool descending=false)
     {
         CheckRepo(p);
         using var db=new DirectoryIndex(p.Target);
@@ -124,7 +124,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
             parent=db.Lookup(snapshot.Id,parent.Index,name);
             if(!parent.Folder)throw new IOException(L10n.T("此时间点没有该目录，请返回上一级","This folder does not exist at this snapshot; please go up"));
         }
-        foreach(var item in db.Children(snapshot.Id,parent.Index,ct,skip))yield return item;
+        foreach(var item in db.Children(snapshot.Id,parent.Index,ct,skip,limit,filter,sort,descending))yield return item;
     }
 
     public static Entry Top(Snapshot s)=>new("files",true,0,s.Start,"",s.RootHash,"root");
@@ -143,6 +143,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
             output?.Write(buffer,0,count);
             hash.AppendData(buffer,0,count);
         }
+        output?.Flush(true);
         return Convert.ToHexString(hash.GetHashAndReset());
     }
     static void CheckQuota(long total,long cap)
@@ -153,7 +154,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                 $"This backup requires at least {total/1073741824d:N3} GiB, exceeding the {cap/1073741824d:N3} GiB quota. Stopped without deleting older backups."));
     }
 
-    void VerifyHistoryObject(string target,Entry prior)
+    void VerifyHistoryObject(DirectoryIndex catalog,string target,Entry prior)
     {
         var before=ObjectFile(target,prior);
         using var held=Open(before,true);
@@ -161,7 +162,13 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         if(saved.Id!=prior.Index||new FileInfo(before).Length!=prior.Length||
            !File.GetAttributes(before).HasFlag(FileAttributes.ReadOnly)||File.GetLastWriteTimeUtc(before)!=prior.Modified)
             throw new IOException(L10n.T("历史文件异常，请执行完整性检查：","Historical object mismatch, please run integrity verification: ")+before);
-        if(prior.Streams!=null)CheckOrCopyStreams(before,null,prior.Streams);
+        using var input=File.OpenRead(before);
+        if(prior.Length<=65536||!catalog.IsVerified(prior,saved.Change)){
+            if(Transfer(input,prior.Name,null)!=prior.Hash||Stat(held).Change!=saved.Change)
+                throw new IOException(L10n.T("历史文件校验失败：","Historical file checksum mismatch: ")+before);
+            if(prior.Length>65536)catalog.RecordVerified(prior,saved.Change);
+        }
+        CheckOrCopyStreams(before,null,prior.Streams);
     }
 
     public Snapshot Backup(Plan p)
@@ -203,7 +210,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                 if(depth>180)throw new IOException(L10n.T("目录层级过深：","Directory nesting too deep: ")+scanDir);
                 foreach(var item in new DirectoryInfo(scanDir).EnumerateFileSystemInfos("*",new EnumerationOptions{
                     RecurseSubdirectories=false,AttributesToSkip=0,IgnoreInaccessible=false})){
-                    token.ThrowIfCancellationRequested();
+                    Limit(item.Name);
                     bool isDir=item is DirectoryInfo;
                     if(IsExcluded(item.Name,isDir,p.Excludes))continue;
                     if(isDir){
@@ -221,6 +228,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
             foreach(var src in p.Sources)PrecheckDir(shadow?.Map(src.Path)??CheckDir(src.Path),0);
         }
         long currentBytes=0;
+        int retryBudgetMs=3000;
         catalog.Begin(pending);
         var buckets=new HashSet<string>();
         foreach(var src in p.Sources){
@@ -239,13 +247,13 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         catalog.MarkPending();
         stage.Publish(Root(p,result.Id),true);
         catalog.Commit(result);
-        shadow?.Complete(token);
+        if(shadow?.Complete(CancellationToken.None) is string warning)AddWarning(warning);
         RemovedSnapshots=catalog.Expired;
         try{
             catalog.ClearPending();
             catalog.Collect(p);
         }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
-            CacheWarning=L10n.T("快照已提交，部分过期文件待清理，下次备份前重试：","Snapshot committed; some expired files could not be removed and will be retried next backup: ")+ex.Message;
+            AddWarning(L10n.T("快照已提交，部分过期文件待清理，下次备份前重试：","Snapshot committed; some expired files could not be removed and will be retried next backup: ")+ex.Message);
         }
         FinishCache();
         return result;
@@ -280,6 +288,21 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                         catalog.Put(parent,folder);
                     }
                 }
+                // Retry in bounded groups while the parent directory is still pinned.
+                var retries=new Queue<string>();
+                void DrainRetries()
+                {
+                    for(int round=0;retries.Count>0;round++){
+                        int delay=Math.Clamp(RetryDelaysMs[round],0,retryBudgetMs);
+                        if(delay>0&&token.WaitHandle.WaitOne(delay))token.ThrowIfCancellationRequested();
+                        retryBudgetMs-=delay;
+                        for(int left=retries.Count;left>0;left--){
+                            var name=retries.Dequeue();
+                            Limit(name);
+                            BackupFile(logicalDir,readDir,folder.Index,name,srcAlias,retries,round+1);
+                        }
+                    }
+                }
                 var visited=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 IEnumerator<FileSystemInfo> enumerator;
                 try{
@@ -305,13 +328,15 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                             Walk(Path.Combine(logicalDir,f.Name),folder.Index,f.Name,depth+1,srcAlias);
                             continue;
                         }
-                        BackupFile(logicalDir,readDir,folder.Index,f.Name,srcAlias);
+                        BackupFile(logicalDir,readDir,folder.Index,f.Name,srcAlias,retries,0);
+                        if(retries.Count>=1024)DrainRetries();
                     }
                 }
+                DrainRetries();
             }
         }
 
-        void BackupFile(string logicalDir,string readDir,string folderIndex,string fileName,string srcAlias)
+        void BackupFile(string logicalDir,string readDir,string folderIndex,string fileName,string srcAlias,Queue<string> retries,int attempt)
         {
             string logicalPath=Path.Combine(logicalDir,fileName);
             string readPath=Path.Combine(readDir,fileName);
@@ -325,7 +350,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
             Entry? prior=existing is {Item.Folder:false}?existing.Value.Item:null;
             long priorRow=existing is {Item.Folder:false}?existing.Value.RowId:0;
 
-            for(int attempt=0;;attempt++){
+            {
                 string? stagedFile=null;
                 long beforeWritten=written;
                 int beforeFinished=finished.Count;
@@ -361,7 +386,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
 
                         if(prior!=null&&prior.Identity==sourceId&&prior.Length==size&&prior.Modified==modified&&MatchesStreams(readPath,logicalPath,streams,prior.Streams)){
                             // Verify historical object in repository (unwrapped: target corruption aborts backup).
-                            VerifyHistoryObject(p.Target,prior);
+                            VerifyHistoryObject(catalog,p.Target,prior);
                             bool changed;
                             try{changed=DirId(readPath)!=info.Id||Stat(input.SafeFileHandle).Change!=info.Change;}
                             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){throw ClassifySourceError(ex,logicalPath);}
@@ -391,11 +416,17 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                             File.SetAttributes(to,FileAttributes.ReadOnly);
                         }
                         using var created=Open(to);
-                        var createdId=Stat(created).Id;
+                        var createdInfo=Stat(created);
+                        using(var check=File.OpenRead(to)){
+                            if(check.Length!=size||Transfer(check,fileName,null)!=hash)
+                                throw new IOException(L10n.T("备份写入校验失败：","Backup write verification failed: ")+logicalPath);
+                        }
                         if(resumeKey!=null)finished.Add(resumeKey);
                         currentBytes=checked(currentBytes+fileTotal);
                         copied++;
-                        catalog.Put(folderIndex,new Entry(fileName,false,size,modified,sourceId,hash,createdId,streams.Length==0?null:streams,catalog.Id+"."+objectId));
+                        var entry=new Entry(fileName,false,size,modified,sourceId,hash,createdInfo.Id,streams.Length==0?null:streams,catalog.Id+"."+objectId);
+                        catalog.Put(folderIndex,entry);
+                        if(size>65536)catalog.RecordVerified(entry,createdInfo.Change);
                         stagedFile=null;
                         return;
                     }
@@ -404,13 +435,10 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                     while(finished.Count>beforeFinished)finished.RemoveAt(finished.Count-1);
                     if(stagedFile!=null&&File.Exists(stagedFile))TemporaryTree.Remove(stagedFile);
                     if(ex.Missing&&!File.Exists(readPath)&&!Directory.Exists(readPath))return;
-                    if(ex.Retryable&&attempt<RetryDelaysMs.Length){
-                        int delay=RetryDelaysMs[attempt];
-                        if(delay>0&&token.WaitHandle.WaitOne(delay))token.ThrowIfCancellationRequested();
-                        while(paused?.Invoke()==true)if(token.WaitHandle.WaitOne(250))token.ThrowIfCancellationRequested();
-                        continue;
+                    if(ex.Retryable&&attempt<RetryDelaysMs.Length&&retryBudgetMs>0){
+                        retries.Enqueue(fileName);
+                        return;
                     }
-                    if(!File.Exists(readPath)&&!Directory.Exists(readPath))return;
                     DiscardResumeCache(p.Target,logicalPath);
                     RecordIsolated(folderIndex,fileName,logicalPath,srcAlias,ex.Kind,ex.Message,prior,priorRow);
                     return;
@@ -422,7 +450,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         {
             if(prior!=null){
                 // Must verify the carried-forward historical object is still intact (fatal if corrupted).
-                VerifyHistoryObject(p.Target,prior);
+                VerifyHistoryObject(catalog,p.Target,prior);
                 long priorBytes=checked(prior.Length+(prior.Streams?.Sum(x=>x.Length)??0));
                 currentBytes=checked(currentBytes+priorBytes);
                 CheckQuota(currentBytes,p.QuotaBytes);

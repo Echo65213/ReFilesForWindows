@@ -24,8 +24,8 @@ jobs:
         run: |
           $tag = $env:GITHUB_REF_NAME
           $ver = $tag.TrimStart('v')
-          $setupSrc = Get-ChildItem -LiteralPath artifacts -Filter '*-安装版.exe' | Select-Object -First 1
-          $portableSrc = Get-ChildItem -LiteralPath artifacts -Filter '*-免安装版.exe' | Select-Object -First 1
+          $setupSrc = Get-Item -LiteralPath "artifacts/ReFilesForWindows-$ver-安装版.exe"
+          $portableSrc = Get-Item -LiteralPath "artifacts/ReFilesForWindows-$ver-免安装版.exe"
           if (!$setupSrc -or !$portableSrc) { throw '未找到打包生成的安装版或免安装版 EXE' }
 
           $relDir = 'artifacts/release-upload'
@@ -63,12 +63,10 @@ jobs:
             ""
             "### 本版本亮点 / What's New in $tag"
             ""
-            "- **主界面底栏归组与默认仅看有变化 / Cleaner Footer & Default Changes-Only**：将「下次备份」状态移至底栏按钮旁并以圆点+纯文字展示，统一底栏按钮层级与直白状态文案，时间轴默认勾选「仅看有变化」。"
-            "- **以左侧文件夹为主轴的时间轴浏览 / Folder-First Timeline Navigation**：左侧始终稳定展示全部备份目录（含已停备目录），选中文件夹后右侧时间轴自动只显示该文件夹的历史时间点并立即刷新中间文件列表。"
-            "- **设置界面现代圆角下拉菜单与按钮精简 / Modern Dropdown UI & Cleaner Settings**：全新定制圆角白底下拉菜单样式（含柔和投影浮层），已有备份位置时自动隐藏冗余「浏览…」仅保留「迁移到…」。"
-            "- **备份仓库安全迁移 / Safe Repository Migration**：在「设置」中点击「迁移到…」即可把全部历史快照、共享对象、NTFS 命名数据流、异常明细与 SQLite 索引完整迁移到新磁盘空目录；支持实时进度、暂停与取消，全程不修改或删除原目录。"
-            "- **环境变量风格排除规则编辑器 / Dedicated Exclusion Rules Editor**：独立弹窗逐条管理排除规则，支持关键词筛选、目录/通配符图标区分、新建/双击编辑/批量删除/一键补全默认规则。"
-            "- **中英双语界面与安装向导 / Full Bilingual UI & Installer**：默认跟随 Windows 系统语言（简体中文 / English），支持在「设置」中即时切换；安装与卸载向导同步支持中英双语。"
+            "- **迁移校验 / Verified migration** — 分批复制，校验原始日志、文件内容与目标索引。Migration validates logs, payloads and the rebuilt catalog before switching."
+            "- **备份可靠性 / Reliability** — 检查新写入内容，隔离失效断点，批量重试被占用的文件。New writes are verified, orphan checkpoints isolated and locked files retried in batches."
+            "- **大规模浏览 / Large histories** — SQLite 分页读取时间轴和目录，减少内存占用。Timeline and folder paging run in SQLite."
+            "- **升级提示 / Upgrade** — 首次打开旧仓库将升级索引，请预留空间并使用新版继续访问。Allow time and free space for the one-time index upgrade. Use 0.7.0 or later afterwards."
             ""
             "### SHA-256 校验值"
             ""

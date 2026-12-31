@@ -33,7 +33,7 @@ partial class MainWindow : Window
     readonly Program app;
     readonly System.Windows.Threading.DispatcherTimer toastTimer=new(){Interval=TimeSpan.FromSeconds(5)};
     Snapshot? snapshot;
-    Snapshot[] allSnapshots=[];
+    bool hasHistory;
     Entry[] roots=[],entries=[];
     SourceItem[] currentSources=[],visibleSources=[];
     SourceItem? activeSource;
@@ -90,7 +90,7 @@ partial class MainWindow : Window
     {
         if(app.Plan==null)return T("在右上角设置中选择备份文件夹","Open Settings in the top right to choose folders to back up");
         if(OnlyChanged.IsChecked==true)return T("该文件夹没有包含文件变化的时间点，可取消勾选「仅看有变化」","No snapshots with file changes for this folder. Uncheck 'Changes only' to view all.");
-        if(activeSource!=null&&allSnapshots.Length>0)
+        if(activeSource!=null&&hasHistory)
             return T($"「{activeSource.Alias}」尚未生成备份，点击“立即备份”即可创建第一个时间点",$"\"{activeSource.Alias}\" has no snapshots yet. Click \"Back Up Now\" to create its first snapshot.");
         return T("点击“立即备份”创建第一个时间点","Click \"Back Up Now\" to create your first snapshot");
     }
@@ -220,7 +220,7 @@ partial class MainWindow : Window
             Mode.Foreground=ModeTextBrush;
         }
         Setup.IsEnabled=!app.Busy;
-        SearchAll.IsEnabled=GlobalName.IsEnabled=allSnapshots.Length>0;
+        SearchAll.IsEnabled=GlobalName.IsEnabled=hasHistory;
         Run.Content=T("立即备份","Back Up Now");
         Run.IsEnabled=!app.Busy&&!app.Paused&&app.Plan!=null;
         Run.ToolTip=app.Busy
@@ -267,7 +267,7 @@ partial class MainWindow : Window
         loading=true;
         var seq=++request;
         Timeline.ItemsSource=null;
-        allSnapshots=[];
+        hasHistory=false;
         roots=[];snapshot=null;
         lastFreeGiB=lastQuotaGiB=null;lastUsedBytes=null;
         Location.Text=p?.Target??T("尚未设置","Not configured");Space.Text="";
@@ -280,23 +280,23 @@ partial class MainWindow : Window
         Refresh();
         try{
             if(p==null)return;
-            var (snapshots,free,usedBytes,quota,mergedSources)=await Task.Run(()=>{
-                var all=History(p,0).ToArray();
+            query=new();
+            var ct=query.Token;
+            var (any,free,usedBytes,quota,mergedSources)=await Task.Run(()=>{
+                var sources=HistorySources(p,ct);
                 var freeVal=new DriveInfo(p.Target[..3]).AvailableFreeSpace/1073741824d;
                 var usedVal=UsedBytes(p);
                 var quotaVal=p.QuotaBytes/1073741824d;
                 // Keep all active plan sources first, followed by historical stopped sources.
                 var list=new List<SourceItem>(p.Sources.Select(s=>new SourceItem(s,false)));
-                foreach(var snap in all){
-                    foreach(var src in snap.Plan.Sources){
-                        if(!list.Any(existing=>SameSource(existing.Source,src)))
-                            list.Add(new SourceItem(src,true));
-                    }
+                foreach(var src in sources){
+                    if(!list.Any(existing=>SameSource(existing.Source,src)))
+                        list.Add(new SourceItem(src,true));
                 }
-                return (all,freeVal,usedVal,quotaVal,list.ToArray());
-            });
+                return (sources.Length>0,freeVal,usedVal,quotaVal,list.ToArray());
+            },ct);
             if(seq!=request)return;
-            allSnapshots=snapshots;
+            hasHistory=any;
             lastFreeGiB=free;lastUsedBytes=usedBytes;lastQuotaGiB=quota;
             RenderSpace();
             currentSources=mergedSources;
@@ -306,7 +306,7 @@ partial class MainWindow : Window
         }catch(Exception ex){
             if(seq==request)ShowEmpty(ex.Message);
         }finally{
-            loading=false;
+            if(seq==request)loading=false;
         }
     }
     void RebuildSourceUi(SourceItem? preferred)
@@ -323,22 +323,37 @@ partial class MainWindow : Window
         activeSource=chosen;
         Sources.SelectedItem=chosen;
     }
-    void BindTimelineForActiveSource(string? preferredSnapshotId=null)
+    async void BindTimelineForActiveSource(string? preferredSnapshotId=null)
     {
+        if(app.Plan is not Plan plan)return;
         StopQuery();
-        bool onlyChanged=OnlyChanged.IsChecked==true;
-        IEnumerable<Snapshot> filtered=allSnapshots;
-        if(activeSource!=null){
-            var target=activeSource.Source;
-            filtered=filtered.Where(s=>FindSourceInSnapshot(s,target)!=null);
+        var seq=++request;
+        query=new();
+        var ct=query.Token;
+        var source=activeSource?.Source;
+        bool changes=OnlyChanged.IsChecked==true;
+        int index=historyPage;
+        Older.IsEnabled=Newer.IsEnabled=false;
+        snapshot=null;roots=[];
+        Timeline.ItemsSource=null;
+        RenderSnapshotHeader();
+        ShowEmpty(T("正在读取备份记录…","Loading backup history…"));
+        Snapshot[] data;
+        try{
+            data=await Task.Run(()=>HistoryPage(plan,source,changes,index*HistorySize,HistorySize+1,ct),ct);
+        }catch(Exception ex){
+            if(seq==request)ShowEmpty(ex.Message);
+            return;
         }
-        if(onlyChanged)filtered=filtered.Where(s=>s.HasChanges);
-        var matched=filtered.ToArray();
-        int totalPages=Math.Max(1,(matched.Length+HistorySize-1)/HistorySize);
-        if(historyPage>=totalPages)historyPage=0;
-        var pageItems=matched.Skip(historyPage*HistorySize).Take(HistorySize).ToArray();
-        Older.IsEnabled=(historyPage+1)*HistorySize<matched.Length;
-        Newer.IsEnabled=historyPage>0;
+        if(seq!=request)return;
+        if(index>0&&data.Length==0){
+            historyPage=0;
+            BindTimelineForActiveSource(preferredSnapshotId);
+            return;
+        }
+        var pageItems=data.Take(HistorySize).ToArray();
+        Older.IsEnabled=data.Length>HistorySize;
+        Newer.IsEnabled=index>0;
         loading=true;
         Timeline.SelectedIndex=-1;
         Timeline.ItemsSource=pageItems;
@@ -358,7 +373,7 @@ partial class MainWindow : Window
             ShowEmpty(EmptyTimelineMessage());
         }
     }
-    void OnlyChangedClick(object sender,RoutedEventArgs e){historyPage=0;BindTimelineForActiveSource(snapshot?.Id);}
+    void OnlyChangedClick(object sender,RoutedEventArgs e){if(loading)return;historyPage=0;BindTimelineForActiveSource(snapshot?.Id);}
     void NewerClick(object sender,RoutedEventArgs e){if(historyPage>0){historyPage--;BindTimelineForActiveSource();}}
     void OlderClick(object sender,RoutedEventArgs e){historyPage++;BindTimelineForActiveSource();}
     void ShowEmpty(string text)
@@ -435,17 +450,6 @@ partial class MainWindow : Window
         page=0;
         if(snapshot!=null&&roots.Length>0)ReadPage(false);
     }
-    IEnumerable<Entry> ApplySort(IEnumerable<Entry> list)
-    {
-        return (sortField,sortDesc) switch{
-            (0,true)=>list.OrderByDescending(x=>x.Folder).ThenByDescending(x=>x.Name,StringComparer.CurrentCultureIgnoreCase),
-            (1,false)=>list.OrderByDescending(x=>x.Folder).ThenBy(x=>x.Modified).ThenBy(x=>x.Name,StringComparer.CurrentCultureIgnoreCase),
-            (1,true)=>list.OrderByDescending(x=>x.Folder).ThenByDescending(x=>x.Modified).ThenBy(x=>x.Name,StringComparer.CurrentCultureIgnoreCase),
-            (2,false)=>list.OrderByDescending(x=>x.Folder).ThenBy(x=>x.Length).ThenBy(x=>x.Name,StringComparer.CurrentCultureIgnoreCase),
-            (2,true)=>list.OrderByDescending(x=>x.Folder).ThenByDescending(x=>x.Length).ThenBy(x=>x.Name,StringComparer.CurrentCultureIgnoreCase),
-            _=>list
-        };
-    }
     async void ReadPage(bool debounce)
     {
         if(snapshot==null)return;
@@ -455,20 +459,15 @@ partial class MainWindow : Window
         int seq=++request;
         var plan=app.Plan!;var selected=snapshot;var parts=path.ToArray();
         var filter=Filter.Text;
-        bool customSort=sortField!=0||sortDesc;
+        int sort=sortField;
+        bool descending=sortDesc;
         int offset=page*PageSize;
         ShowEmpty(T("读取中…","Loading…"));
 
         try{
             if(debounce)await Task.Delay(250,ct);
-            var data=await Task.Run(()=>{
-                bool needAll=filter.Length!=0||customSort;
-                var list=Engine.ListFolder(plan,selected,parts,ct,needAll?0:offset);
-                if(filter.Length!=0)list=list.Where(x=>x.Name.Contains(filter,StringComparison.OrdinalIgnoreCase));
-                if(customSort)list=ApplySort(list);
-                if(needAll)list=list.Skip(offset);
-                return list.Take(PageSize+1).ToArray();
-            },ct);
+            var data=await Task.Run(()=>Engine.ListFolder(plan,selected,parts,ct,offset,
+                PageSize+1,filter,sort,descending).ToArray(),ct);
             if(seq!=request)return;
             Next.IsEnabled=data.Length>PageSize;
             Prev.IsEnabled=page>0;

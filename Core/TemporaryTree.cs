@@ -42,7 +42,7 @@ internal sealed class TemporaryTree(string parent) : IDisposable
             }
             Directory.Delete(path,false);
         }else{
-            using var f=CreateFileW(path,0x10000|128,7,IntPtr.Zero,3,0x00200000,IntPtr.Zero);
+            using var f=CreateFileW(Storage.NativePath(path),0x10000|128,7,IntPtr.Zero,3,0x00200000,IntPtr.Zero);
             uint flags=1|2|16;
             if(f.IsInvalid||!SetFileInformationByHandle(f,21,ref flags,4))
                 throw new IOException(L10n.T($"临时文件清理失败 ({Marshal.GetLastWin32Error()})：{path}",$"Failed to remove temporary file ({Marshal.GetLastWin32Error()}): {path}"));

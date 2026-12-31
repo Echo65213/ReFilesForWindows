@@ -84,10 +84,14 @@ partial class LogWindow : Window
         DetailBox.Text="";
 
         var (runs,map,repoWarning)=await Task.Run(()=>{
-            var local=LoadRuns(plan?.Target);
+            string? warning=null;
+            RunRecord[] local=[];
+            try{local=LoadRuns(plan?.Target);}
+            catch(Exception ex){
+                warning=T("本机日志读取失败：","Failed to read local logs: ")+ex.Message;
+            }
             var merged=new List<RunRecord>();
             var snapDict=new Dictionary<string,Snapshot>(StringComparer.Ordinal);
-            string? warning=null;
             if(plan!=null){
                 try{
                     foreach(var s in History(plan).Take(200)){
@@ -98,7 +102,7 @@ partial class LogWindow : Window
                             s.Scanned,s.Copied,s.Linked,s.Carried,s.Skipped,s.Written,s.UsedVss,msg));
                     }
                 }catch(Exception ex){
-                    warning=T("当前无法读取备份仓库（仅显示本机记录）：","Unable to read backup repository (showing local logs only): ")+ex.Message;
+                    warning+=T("当前无法读取备份仓库（仅显示本机记录）：","Unable to read backup repository (showing local logs only): ")+ex.Message;
                 }
             }
             foreach(var r in local){
