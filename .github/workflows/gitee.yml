@@ -1,0 +1,60 @@
+name: Sync Gitee Release
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      GITEE_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'GitHub 正式版标签（留空同步最新正式版）'
+        type: string
+        required: false
+  # Reconcile the latest published version when installing or fixing the mirror.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/gitee.yml'
+      - '.github/scripts/sync-gitee.ps1'
+
+permissions:
+  contents: read
+jobs:
+  sync:
+    if: github.repository == 'Echo65213/ReFilesForWindows' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency: gitee-release-${{ inputs.tag || 'latest' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download published GitHub assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$TAG" ]]; then
+            TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          fi
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git merge-base --is-ancestor "refs/tags/$TAG" origin/main
+          dir="$RUNNER_TEMP/github-release"
+          mkdir "$dir"
+          gh release view "$TAG" --json tagName,isDraft,isPrerelease,name,body > "$dir/release.json"
+          gh release download "$TAG" --dir "$dir" --pattern SHA256SUMS.txt \
+            --pattern "ReFilesForWindows-${TAG#v}-Setup-win-x64.exe" \
+            --pattern "ReFilesForWindows-${TAG#v}-Portable-win-x64.exe"
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+      - name: Verify packages and sync Gitee
+        shell: pwsh
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: ./.github/scripts/sync-gitee.ps1 -Tag $env:RELEASE_TAG -Directory "$env:RUNNER_TEMP/github-release"
