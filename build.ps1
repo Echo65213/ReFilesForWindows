@@ -21,8 +21,20 @@ try {
     }
 
     $outDir = 'artifacts/v0.3'
+    $artifactsRoot = Join-Path $PSScriptRoot 'artifacts'
+    $running = Get-Process -Name 'ReFilesForWindows','ReFilesForWindowns' -ErrorAction SilentlyContinue | Where-Object {
+        try { !$_.Path -or $_.Path.StartsWith($artifactsRoot, [StringComparison]::OrdinalIgnoreCase) } catch { $true }
+    }
+    if ($running) {
+        throw "检测到 ReFilesForWindows 仍在后台（系统托盘）运行，无法覆盖旧 EXE。请先在右下角托盘右键退出程序，或执行 Stop-Process -Name ReFilesForWindows -Force 后再重新运行 ./build.ps1。"
+    }
+
     if (Test-Path $outDir) {
-        Get-ChildItem -LiteralPath $outDir -File -ErrorAction SilentlyContinue | Remove-Item -Force
+        try {
+            Get-ChildItem -LiteralPath $outDir -File -ErrorAction SilentlyContinue | Remove-Item -Force
+        } catch {
+            throw "无法清理 $outDir（文件可能正被占用，请先退出正在运行的 ReFilesForWindows 程序后重试）：$($_.Exception.Message)"
+        }
     }
 
     $selfContained = if ($FrameworkDependent) { 'false' } else { 'true' }
