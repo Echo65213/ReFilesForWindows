@@ -1,6 +1,6 @@
-# ReFilesForWindows 技术与操作指南（1.0.0）
+# ReFilesForWindows 技术与操作指南（1.0.1）
 
-运行 `artifacts/ReFilesForWindows-1.0.0-免安装版.exe`（或使用 `artifacts/ReFilesForWindows-1.0.0-安装版.exe` 安装，均已内置 .NET 10 运行时），要求 **Windows 10（1809 及以上）或 Windows 11 x64** 与本地 NTFS 分区。应用直接调用系统 `winsqlite3.dll`，无数据库服务或第三方 NuGet 依赖。升级或覆盖运行前请先退出旧版托盘进程。
+运行 `artifacts/ReFilesForWindows-1.0.1-免安装版.exe`（或使用 `artifacts/ReFilesForWindows-1.0.1-安装版.exe` 安装，均已内置 .NET 10 运行时），要求 **Windows 10（1809 及以上）或 Windows 11 x64** 与本地 NTFS 分区。应用直接调用系统 `winsqlite3.dll`，无数据库服务或第三方 NuGet 依赖。升级或覆盖运行前请先退出旧版托盘进程。
 
 本机配置与状态文件独立保存在 `%LOCALAPPDATA%\TimeBackup\`：
 

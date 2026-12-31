@@ -837,4 +837,28 @@ Check(IsBlockedPreviewExtension("run.exe")&&IsBlockedPreviewExtension("script.ps
     var rotated=LoadRuns(@"Z:\RotRepo",rotLog);
     Check(rotated.Length==500&&rotated[0].SnapshotId=="s600"&&rotated[^1].SnapshotId=="s101",
           "本机运行日志超过 600 条时自动截断保留最近 500 条");
+
+    // v1.0.1: Symlink/junction directories inside a source are safely skipped & logged (never followed or fatal),
+    // while top-level junction roots remain strictly rejected.
+    var juncSrc=Dir("JuncSrc");
+    var juncExternal=Dir("JuncExternal");
+    File.WriteAllText(Path.Combine(juncSrc,"normal.txt"),"keep-me");
+    File.WriteAllText(Path.Combine(juncExternal,"outside.txt"),"must-not-follow");
+    var juncPath=Path.Combine(juncSrc,"linked-skill");
+    using(var mk=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe",$"/c mklink /J \"{juncPath}\" \"{juncExternal}\""){
+        UseShellExecute=false,CreateNoWindow=true
+    })){mk!.WaitForExit();}
+    Check(Directory.Exists(juncPath)&&File.GetAttributes(juncPath).HasFlag(FileAttributes.ReparsePoint),"测试环境成功创建 NTFS 目录联接");
+    Reject(()=>Configure(Dir("JuncBadRepo"),[juncPath],0,0,false),"顶层来源为联接目录时仍严格拒绝");
+    var juncPlan=Configure(Dir("JuncRepo"),[juncSrc],0,0,false) with {QuotaBytes=64L<<20};
+    var juncSnap=Job().Backup(juncPlan);
+    var juncIssues=Issues(juncPlan,juncSnap.Id);
+    var juncEntries=ListFolder(juncPlan,juncSnap,["JuncSrc"],default,0,20).ToArray();
+    Check(juncSnap.Partial&&juncSnap.Copied==1&&juncSnap.Skipped==1&&
+          juncEntries.Length==1&&juncEntries[0].Name=="normal.txt"&&
+          juncIssues.Length==1&&juncIssues[0].Path==juncPath&&juncIssues[0].Kind=="不支持的链接目录"&&!juncIssues[0].KeptHistory,
+          "来源内部联接目录安全跳过并记入异常日志，绝不追踪外部目标也不中断整轮备份");
+    L10n.SetLanguage(L10n.English);
+    Check(juncIssues[0].KindDisplay=="Unsupported link folder","英文模式下联接目录异常类型自动翻译");
+    L10n.SetLanguage(L10n.Chinese);
 }

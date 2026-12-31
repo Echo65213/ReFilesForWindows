@@ -228,8 +228,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                     bool isDir=item is DirectoryInfo;
                     if(excludeMatcher.Matches(item.Name,isDir))continue;
                     if(isDir){
-                        if(item.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                            throw new IOException(L10n.T("不支持链接目录：","Symbolic link folders are not supported: ")+item.FullName);
+                        if(item.Attributes.HasFlag(FileAttributes.ReparsePoint))continue;
                         PrecheckDir(item.FullName,depth+1);
                     }else if(item is FileInfo file&&!item.Attributes.HasFlag(FileAttributes.ReparsePoint)){
                         try{
@@ -336,9 +335,17 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                         bool isDir=f is DirectoryInfo;
                         if(excludeMatcher.Matches(f.Name,isDir))continue;
                         if(isDir){
+                            if(f.Attributes.HasFlag(FileAttributes.ReparsePoint)){
+                                skipped++;
+                                var linkIssue=new BackupIssue(
+                                    Path.Combine(logicalDir,f.Name),srcAlias,"不支持的链接目录","未能备份",
+                                    L10n.T("不支持链接或联接目录，已跳过（不追踪外部目标）","Symbolic links and junctions are not supported; skipped without following"),
+                                    false);
+                                catalog.AddIssue(linkIssue);
+                                lastIssues.Add(linkIssue);
+                                continue;
+                            }
                             Name(f.Name);
-                            if(f.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                                throw new IOException(L10n.T("不支持链接或联接目录：","Symbolic links and junctions are not supported: ")+Path.Combine(logicalDir,f.Name));
                             Walk(Path.Combine(logicalDir,f.Name),folder.Index,f.Name,depth+1,srcAlias);
                             continue;
                         }

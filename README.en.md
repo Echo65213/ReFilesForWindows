@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <strong>1.0.0</strong> · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · Native Windows SQLite (Zero NuGet deps) · <a href="LICENSE">MIT</a>
+  <strong>1.0.1</strong> · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · Native Windows SQLite (Zero NuGet deps) · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -70,8 +70,8 @@
 
 Requires **Windows 10 (1809 or later) or Windows 11 x64** and local NTFS volumes. GitHub Releases ship two self-contained executables that bundle the .NET 10 runtime—no separate runtime install needed:
 
-- **Standard Installer (Recommended)**: `ReFilesForWindows-1.0.0-Setup-win-x64.exe` (local build: `ReFilesForWindows-1.0.0-安装版.exe`)
-- **Portable Single-File Edition**: `ReFilesForWindows-1.0.0-Portable-win-x64.exe` (local build: `ReFilesForWindows-1.0.0-免安装版.exe`)
+- **Standard Installer (Recommended)**: `ReFilesForWindows-1.0.1-Setup-win-x64.exe` (local build: `ReFilesForWindows-1.0.1-安装版.exe`)
+- **Portable Single-File Edition**: `ReFilesForWindows-1.0.1-Portable-win-x64.exe` (local build: `ReFilesForWindows-1.0.1-免安装版.exe`)
 
 1. **Add source folders.** Open **Settings**, click **＋ Add Folders** in the left **Source Folders** panel, and pick one or more non-overlapping local NTFS directories (e.g., `D:\Documents`, `D:\Photos`). Removing a source stops future backups while retaining all earlier snapshots.
 2. **Choose destination & schedule.** On the right panel, select a dedicated empty NTFS folder on another physical drive (e.g., `E:\ReFiles`), and configure frequency, speed mode, optional quota, exclusions, language/theme, and optional VSS.
@@ -215,7 +215,7 @@ dotnet tests/bin/Release/net10.0-windows/Tests.dll
 | --- | --- |
 | `Core/` | Backup engine (`Engine.cs`, `LargeFiles.cs`, `NamedStreams.cs`, `Preview.cs`, `ShadowSet.cs`, `Migration.cs`), SQLite catalog & search (`DirectoryIndex.cs`, `HistorySearch.cs`, `Retention.cs`), NTFS identity/exclusions/locking (`Storage.cs`, `TemporaryTree.cs`), and localization (`Localization.cs`) |
 | `src/` | WPF main window (`MainWindow`), tray & scheduler (`Program.cs`), settings & exclusion editor (`SettingsDialog`, `ExcludesDialog`), global search (`SearchDialog`), logs (`LogWindow`), built-in help (`HelpWindow`), shared theme & pixel scrolling (`ThemeManager.cs`, `ThemeResources.xaml`, `SmoothScroll.cs`) |
-| `tests/` & `bench/` | Isolated temp-directory regression suite (149 automated checks) and large-file benchmark harness |
+| `tests/` & `bench/` | Isolated temp-directory regression suite (153 automated checks) and large-file benchmark harness |
 | `installer/` | Bilingual (EN / ZH-CN) Inno Setup 6 installer script |
 
 ## Documentation
