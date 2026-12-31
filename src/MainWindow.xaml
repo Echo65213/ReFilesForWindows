@@ -94,7 +94,7 @@
  <Border x:Name="ToastBanner" DockPanel.Dock="Bottom" Visibility="Collapsed" Margin="0,10,0,2" Padding="14,8" CornerRadius="8" Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1">
   <DockPanel>
    <Button DockPanel.Dock="Right" Content="×" Click="DismissToastClick" Padding="7,1" Background="Transparent" BorderBrush="Transparent" Foreground="#065F46" FontWeight="SemiBold" VerticalAlignment="Center"/>
-   <TextBlock x:Name="ToastText" Foreground="#065F46" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+   <TextBlock x:Name="ToastText" Foreground="#065F46" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
   </DockPanel>
  </Border>
  <Border x:Name="ProgressBanner" DockPanel.Dock="Bottom" Visibility="Collapsed" Margin="0,10,0,2" Padding="14,10" CornerRadius="8" Background="#EEF6FF" BorderBrush="#BBD6F7" BorderThickness="1">
@@ -103,7 +103,7 @@
    <StackPanel>
     <DockPanel Margin="0,0,0,7">
      <TextBlock x:Name="ProgressTitle" DockPanel.Dock="Left" FontWeight="SemiBold" FontSize="13" Foreground="#0B4F8A" Margin="0,0,12,0"/>
-     <TextBlock x:Name="ProgressDetail" FontSize="12" Foreground="#365573" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+     <TextBlock x:Name="ProgressDetail" FontSize="12" Foreground="#365573" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
     </DockPanel>
     <ProgressBar x:Name="TaskProgress" Height="7" Minimum="0" Maximum="100" Foreground="#0067C0" Background="#D7E7FA" BorderThickness="0"/>
    </StackPanel>
@@ -115,7 +115,7 @@
   <CheckBox x:Name="HideStopped" Visibility="Collapsed" Margin="0,8,0,0" FontSize="12" Foreground="#5D6877" Click="HideStoppedChanged" Content="隐藏已停备"/>
  </StackPanel>
  <StackPanel DockPanel.Dock="Bottom" Margin="8,12"><Separator/><TextBlock Text="备份位置" Margin="0,12,0,4"/>
- <TextBlock x:Name="Location" TextWrapping="Wrap" Foreground="#5D6877" FontSize="12"/><TextBlock x:Name="Space" Foreground="#5D6877" FontSize="12"/></StackPanel>
+ <TextBlock x:Name="Location" TextWrapping="Wrap" Foreground="#5D6877" FontSize="12" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/><TextBlock x:Name="Space" Foreground="#5D6877" FontSize="12"/></StackPanel>
  <ListBox x:Name="Sources" SelectionChanged="SourceChanged">
  <ListBox.ItemTemplate><DataTemplate>
  <DockPanel ToolTip="{Binding Tip}">
