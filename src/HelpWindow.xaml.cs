@@ -70,8 +70,8 @@ partial class HelpWindow : Window
                  T("点击路径里的文件夹名可以直接跳回该层。也可以点「↑ 返回上一级」、按鼠标回退侧键或 Alt + ←。文件列表获得焦点时还可以按 Backspace。",
                    "Click any folder in the breadcrumb bar to jump directly to it. You can also click \"↑ Up\", press the mouse Back button, Alt + ←, or Backspace while the file list has focus.")),
                 (T("复制到独立位置","Copy to a separate folder"),
-                 T("勾选文件或文件夹，点「复制到…」。目标目录不能与来源或备份位置重叠。遇到同名项时，选「是」会自动编号保留两份，选「否」会跳过整个同名项。",
-                   "Check files or folders and click \"Copy to…\". The destination cannot overlap any source or backup folder. When an item already exists, choosing Yes keeps both with an auto-numbered name; choosing No skips the existing item."))
+                 T("勾选行左侧复选框（或按空格键）可独立多选要还原的文件和文件夹，互不影响单击高亮与双击预览；若未勾选复选框，也可以直接点击「复制到…」复制当前高亮项。目标目录不能与来源或备份位置重叠。遇到同名项时，选「是」会自动编号保留两份，选「否」会跳过整个同名项。",
+                   "Use the left checkboxes (or Space) to independently multi-select files and folders for restore without interfering with row highlight or double-click preview; if nothing is checked, \"Copy to…\" copies the currently highlighted item. The destination cannot overlap any source or backup folder. When an item already exists, choosing Yes keeps both with an auto-numbered name; choosing No skips the existing item."))
             ]);
 
         AddTopic(

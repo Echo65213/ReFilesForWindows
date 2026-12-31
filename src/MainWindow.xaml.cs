@@ -18,6 +18,21 @@ namespace TimeBackup;
 
 partial class MainWindow : Window
 {
+    sealed class FileRow(Entry entry) : INotifyPropertyChanged
+    {
+        bool isChecked;
+        public Entry Entry {get;}=entry;
+        public string Name=>Entry.Name;
+        public bool Folder=>Entry.Folder;
+        public string Time=>Entry.Time;
+        public string Size=>Entry.Size;
+        public bool IsChecked
+        {
+            get=>isChecked;
+            set{if(isChecked!=value){isChecked=value;PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(nameof(IsChecked)));}}
+        }
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
     sealed record SourceItem(Source Source,bool Stopped)
     {
         public string Alias=>Source.Alias;
@@ -37,7 +52,8 @@ partial class MainWindow : Window
     readonly System.Windows.Threading.DispatcherTimer progressDelayTimer=new(){Interval=TimeSpan.FromMilliseconds(350)};
     Snapshot? snapshot;
     bool hasHistory;
-    Entry[] roots=[],entries=[];
+    Entry[] roots=[];
+    FileRow[] rows=[];
     SourceItem[] currentSources=[],visibleSources=[];
     SourceItem? activeSource;
     readonly List<string> path=[];
@@ -75,7 +91,7 @@ partial class MainWindow : Window
         if(snapshot==null){
             Location.Text=app.Plan?.Target??T("尚未设置","Not configured");
             Empty.Text=EmptyTimelineMessage();
-        }else if(entries.Length==0&&roots.Length>0){
+        }else if(rows.Length==0&&roots.Length>0){
             Empty.Text=T("当前没有匹配项目","No matching items");
         }
         loading=true;
@@ -88,7 +104,7 @@ partial class MainWindow : Window
             Timeline.SelectedItem=prevSnap;
         }
         loading=false;
-        if(entries.Length>0)Selection();
+        if(rows.Length>0)Selection();
         else Refresh();
     }
     string EmptyTimelineMessage()
@@ -233,7 +249,10 @@ partial class MainWindow : Window
             ?T($"正在执行{app.ActiveTask??"任务"}，请等待完成后再操作",$"Running {app.ActiveTask??"task"}; please wait until it finishes")
             :app.Paused?T("任务已暂停，请先点击「继续」","Paused; click Resume first"):null;
         Pause.Content=app.Paused?T("继续","Resume"):T("暂停","Pause");
-        Copy.IsEnabled=!app.Busy&&!app.Paused&&Files.SelectedItems.Count>0;
+        int checkedCount=rows.Count(r=>r.IsChecked);
+        bool hasActive=Files.SelectedItem is FileRow;
+        Copy.Content=checkedCount>0?T($"复制到… ({checkedCount})",$"Copy to… ({checkedCount})"):T("复制到…","Copy to…");
+        Copy.IsEnabled=!app.Busy&&!app.Paused&&(checkedCount>0||hasActive);
         Up.IsEnabled=snapshot!=null&&roots.Length>0&&path.Count>0;
         if(app.Busy){
             ToastBanner.Visibility=Visibility.Collapsed;
@@ -392,7 +411,7 @@ partial class MainWindow : Window
     void OlderClick(object sender,RoutedEventArgs e){historyPage++;BindTimelineForActiveSource();}
     void ShowEmpty(string text)
     {
-        Next.IsEnabled=Prev.IsEnabled=false;entries=[];Files.ItemsSource=null;Empty.Text=text;Count.Text="";Refresh();
+        Next.IsEnabled=Prev.IsEnabled=false;rows=[];Files.ItemsSource=null;All.IsChecked=false;Empty.Text=text;Count.Text="";Refresh();
         RenderBreadcrumb();
     }
     void TimeChanged(object sender,SelectionChangedEventArgs e)
@@ -500,30 +519,53 @@ partial class MainWindow : Window
             page=resolvedPage;
             Next.IsEnabled=data.Length>PageSize;
             Prev.IsEnabled=page>0;
-            entries=data.Take(PageSize).ToArray();
-            Files.ItemsSource=entries;
+            rows=data.Take(PageSize).Select(e=>new FileRow(e)).ToArray();
+            Files.ItemsSource=rows;
             if(!string.IsNullOrEmpty(locateName)&&
-               entries.FirstOrDefault(x=>string.Equals(x.Name,locateName,StringComparison.Ordinal)) is Entry located){
-                Files.SelectedItems.Clear();
-                Files.SelectedItems.Add(located);
+               rows.FirstOrDefault(x=>string.Equals(x.Name,locateName,StringComparison.Ordinal)) is FileRow located){
+                Files.SelectedItem=located;
                 Files.ScrollIntoView(located);
-            }else if(entries.Length>0){
-                Files.ScrollIntoView(entries[0]);
+            }else if(rows.Length>0){
+                Files.ScrollIntoView(rows[0]);
             }
-            Empty.Text=entries.Length==0?T("当前没有匹配项目","No matching items"):"";
+            Empty.Text=rows.Length==0?T("当前没有匹配项目","No matching items"):"";
             Selection();
         }catch(OperationCanceledException) when(ct.IsCancellationRequested){}
         catch(Exception ex){if(seq==request)ShowEmpty(ex.Message);}
     }
+    FileRow[] CheckedRows()=>rows.Where(r=>r.IsChecked).ToArray();
+    Entry[] CopyTargets(bool contextMenu=false)
+    {
+        var checkedItems=CheckedRows();
+        if(contextMenu){
+            if(Files.SelectedItem is FileRow active){
+                if(active.IsChecked&&checkedItems.Length>1)return checkedItems.Select(r=>r.Entry).ToArray();
+                return [active.Entry];
+            }
+            return checkedItems.Select(r=>r.Entry).ToArray();
+        }
+        if(checkedItems.Length>0)return checkedItems.Select(r=>r.Entry).ToArray();
+        return Files.SelectedItem is FileRow single?[single.Entry]:[];
+    }
     void Selection()
     {
-        Count.Text=T(
-            $"第 {page+1} 页 · 本页 {Files.Items.Count} 项    已选择 {Files.SelectedItems.Count} 项",
-            $"Page {page+1} · {Files.Items.Count} items    {Files.SelectedItems.Count} selected");
-        All.IsChecked=Files.SelectedItems.Count==0?false:Files.SelectedItems.Count==Files.Items.Count?true:null;
+        int checkedCount=rows.Count(r=>r.IsChecked);
+        bool hasActive=Files.SelectedItem is FileRow;
+        Count.Text=checkedCount>0
+            ?T($"第 {page+1} 页 · 本页 {rows.Length} 项    已勾选 {checkedCount} 项",$"Page {page+1} · {rows.Length} items    {checkedCount} checked")
+            :hasActive
+                ?T($"第 {page+1} 页 · 本页 {rows.Length} 项    已选中 1 项",$"Page {page+1} · {rows.Length} items    1 selected")
+                :T($"第 {page+1} 页 · 本页 {rows.Length} 项",$"Page {page+1} · {rows.Length} items");
+        All.IsChecked=rows.Length==0||checkedCount==0?false:checkedCount==rows.Length?true:null;
         Refresh();
     }
-    void SelectAllClick(object sender,RoutedEventArgs e){if(All.IsChecked==true)Files.SelectAll();else Files.UnselectAll();}
+    void FileCheckClick(object sender,RoutedEventArgs e)=>Selection();
+    void SelectAllClick(object sender,RoutedEventArgs e)
+    {
+        bool checkAll=rows.Any(r=>!r.IsChecked);
+        foreach(var r in rows)r.IsChecked=checkAll;
+        Selection();
+    }
     void FilterChanged(object sender,TextChangedEventArgs e){if(!loading&&roots.Length>0){page=0;ReadPage(true);}}
     void FileChanged(object sender,SelectionChangedEventArgs e)=>Selection();
     void Enter(Entry item)
@@ -552,28 +594,20 @@ partial class MainWindow : Window
         }
         return false;
     }
-    void FileCheckBoxClick(object sender,MouseButtonEventArgs e)
-    {
-        if(FindListBoxItem(sender as DependencyObject) is not ListBoxItem item)return;
-        item.IsSelected=!item.IsSelected;
-        e.Handled=true;
-    }
     void FilesLeftClick(object sender,MouseButtonEventArgs e)
     {
         var source=e.OriginalSource as DependencyObject;
         if(HasVisualAncestor<CheckBox>(source)||HasVisualAncestor<System.Windows.Controls.Primitives.ScrollBar>(source))return;
         var item=FindListBoxItem(source);
         if(item==null){
-            if(Keyboard.Modifiers==ModifierKeys.None)Files.UnselectAll();
+            Files.SelectedItem=null;
             return;
         }
-        if(e.ClickCount==2&&item.DataContext is Entry entry){
-            if(Files.SelectedItems.Count!=1||!item.IsSelected){
-                Files.SelectedItems.Clear();
-                item.IsSelected=true;
-            }
+        if(item.DataContext is not FileRow row)return;
+        if(!ReferenceEquals(Files.SelectedItem,row))Files.SelectedItem=row;
+        if(e.ClickCount==2){
             e.Handled=true;
-            OpenItem(entry);
+            OpenItem(row.Entry);
         }
     }
     static ListBoxItem? FindListBoxItem(DependencyObject? obj)
@@ -584,26 +618,24 @@ partial class MainWindow : Window
     void FilesRightClick(object sender,MouseButtonEventArgs e)
     {
         var item=FindListBoxItem(e.OriginalSource as DependencyObject);
-        if(item!=null&&!item.IsSelected){
-            Files.SelectedItems.Clear();
-            item.IsSelected=true;
-        }
+        if(item?.DataContext is FileRow row)Files.SelectedItem=row;
     }
     void FileMenuOpened(object sender,RoutedEventArgs e)
     {
-        var single=Files.SelectedItems.Count==1?Files.SelectedItem as Entry:null;
-        MenuOpen.Visibility=single==null?Visibility.Collapsed:Visibility.Visible;
-        MenuOpen.Header=single is {Folder:true}?T("打开文件夹","Open folder"):T("打开","Open");
-        MenuOpen.IsEnabled=single is {Folder:true}||(!app.Busy&&!app.Paused);
-        MenuCopySelected.IsEnabled=!app.Busy&&!app.Paused&&Files.SelectedItems.Count>0;
-        MenuCopySelected.Header=Files.SelectedItems.Count>1
-            ?T($"复制所选 {Files.SelectedItems.Count} 项到…",$"Copy {Files.SelectedItems.Count} items to…")
+        var active=Files.SelectedItem as FileRow;
+        MenuOpen.Visibility=active==null?Visibility.Collapsed:Visibility.Visible;
+        MenuOpen.Header=active is {Folder:true}?T("打开文件夹","Open folder"):T("打开","Open");
+        MenuOpen.IsEnabled=active is {Folder:true}||(!app.Busy&&!app.Paused);
+        var targets=CopyTargets(contextMenu:true);
+        MenuCopySelected.IsEnabled=!app.Busy&&!app.Paused&&targets.Length>0;
+        MenuCopySelected.Header=targets.Length>1
+            ?T($"复制已勾选的 {targets.Length} 项到…",$"Copy {targets.Length} checked items to…")
             :T("复制到…","Copy to…");
-        MenuCopyName.IsEnabled=Files.SelectedItems.Count>0;
+        MenuCopyName.IsEnabled=targets.Length>0;
     }
     void MenuOpenClick(object sender,RoutedEventArgs e)
     {
-        if(Files.SelectedItems.Count==1&&Files.SelectedItem is Entry entry)OpenItem(entry);
+        if(Files.SelectedItem is FileRow row)OpenItem(row.Entry);
     }
     void OpenItem(Entry item)
     {
@@ -646,7 +678,7 @@ partial class MainWindow : Window
     }
     void MenuCopyNameClick(object sender,RoutedEventArgs e)
     {
-        var names=Files.SelectedItems.Cast<Entry>().Select(x=>x.Name).ToArray();
+        var names=CopyTargets(contextMenu:true).Select(x=>x.Name).ToArray();
         if(names.Length>0)try{Clipboard.SetText(string.Join(Environment.NewLine,names));}catch{}
     }
     void TimelineRightClick(object sender,MouseButtonEventArgs e)
@@ -671,10 +703,15 @@ partial class MainWindow : Window
     }
     void FileKey(object sender,KeyEventArgs e)
     {
-        if(e.Key==Key.Back){e.Handled=true;ReturnTo(path.Count-1);}
-        if(e.Key==Key.Enter&&Files.SelectedItems.Count==1&&Files.SelectedItem is Entry entry){
+        if(e.Key==Key.Back){e.Handled=true;ReturnTo(path.Count-1);return;}
+        if(e.Key==Key.Space&&Files.SelectedItem is FileRow row){
             e.Handled=true;
-            if(!e.IsRepeat)OpenItem(entry);
+            if(!e.IsRepeat){row.IsChecked=!row.IsChecked;Selection();}
+            return;
+        }
+        if(e.Key==Key.Enter&&Files.SelectedItem is FileRow enterRow){
+            e.Handled=true;
+            if(!e.IsRepeat)OpenItem(enterRow.Entry);
         }
     }
     void WindowMouseDown(object sender,MouseButtonEventArgs e)
@@ -756,11 +793,14 @@ partial class MainWindow : Window
     void RunClick(object sender,RoutedEventArgs e)=>app.Backup();
     void CancelClick(object sender,RoutedEventArgs e)=>app.Cancel();
     void PauseClick(object sender,RoutedEventArgs e)=>app.TogglePause();
-    void CopyClick(object sender,RoutedEventArgs e)
+    void CopyClick(object sender,RoutedEventArgs e)=>RunCopyTargets(contextMenu:false);
+    void MenuCopyClick(object sender,RoutedEventArgs e)=>RunCopyTargets(contextMenu:true);
+    void RunCopyTargets(bool contextMenu)
     {
-        if(snapshot is not Snapshot s||app.Plan is not Plan p||Files.SelectedItems.Count==0)return;
-        var items=Files.SelectedItems.Cast<Entry>().ToArray();var parts=path.ToArray();
-        CopyItems(p,s,parts,items);
+        if(snapshot is not Snapshot s||app.Plan is not Plan p)return;
+        var items=CopyTargets(contextMenu);
+        if(items.Length==0)return;
+        CopyItems(p,s,path.ToArray(),items);
     }
     void SearchKey(object sender,KeyEventArgs e)
     {

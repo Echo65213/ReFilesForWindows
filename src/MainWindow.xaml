@@ -63,7 +63,9 @@
  <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
  <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
- <Border x:Name="row" Background="Transparent" Padding="9,10" CornerRadius="5" Margin="0,1"><ContentPresenter/></Border>
+ <Border Background="Transparent" Padding="0,1">
+  <Border x:Name="row" Background="Transparent" Padding="9,9" CornerRadius="5"><ContentPresenter/></Border>
+ </Border>
  <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="row" Property="Background" Value="#EDF2F7"/></Trigger>
  <Trigger Property="IsSelected" Value="True"><Setter TargetName="row" Property="Background" Value="#DCECFD"/><Setter Property="Foreground" Value="#005598"/></Trigger></ControlTemplate.Triggers>
  </ControlTemplate></Setter.Value></Setter>
@@ -199,29 +201,45 @@
  <Button x:Name="Next" Content="下一页" Click="NextClick" Padding="6,2" FontSize="12" IsEnabled="False"/></StackPanel><TextBlock x:Name="Count" FontSize="12" Foreground="#647181"/></DockPanel>
  <Grid DockPanel.Dock="Top" Margin="0,0,0,4" Background="#F5F7FA" Height="35">
  <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition/><ColumnDefinition Width="138"/><ColumnDefinition Width="96"/></Grid.ColumnDefinitions>
- <CheckBox x:Name="All" Margin="10,0" VerticalAlignment="Center" Click="SelectAllClick"/>
+ <CheckBox x:Name="All" Focusable="False" IsThreeState="False" ClickMode="Press" Background="Transparent" Margin="10,0" VerticalAlignment="Center" Click="SelectAllClick"/>
  <Button x:Name="SortNameBtn" Grid.Column="1" Style="{StaticResource HeaderSortButton}" HorizontalContentAlignment="Left" Content="名称 ↑" Click="SortNameClick"/>
  <Button x:Name="SortTimeBtn" Grid.Column="2" Style="{StaticResource HeaderSortButton}" HorizontalContentAlignment="Left" Content="修改时间" Click="SortTimeClick"/>
  <Button x:Name="SortSizeBtn" Grid.Column="3" Style="{StaticResource HeaderSortButton}" HorizontalContentAlignment="Right" Margin="0,0,10,0" Content="大小" Click="SortSizeClick"/>
  </Grid>
  <Grid>
- <ListBox x:Name="Files" SelectionMode="Extended" SelectionChanged="FileChanged" KeyDown="FileKey" PreviewMouseLeftButtonDown="FilesLeftClick" PreviewMouseRightButtonDown="FilesRightClick">
+ <ListBox x:Name="Files" SelectionMode="Single" SelectionChanged="FileChanged" KeyDown="FileKey" PreviewMouseLeftButtonDown="FilesLeftClick" PreviewMouseRightButtonDown="FilesRightClick">
+  <ListBox.ItemContainerStyle>
+   <Style TargetType="ListBoxItem">
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+     <Border Background="Transparent" BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="0,1">
+      <Border x:Name="row" Background="Transparent" Padding="9,0" CornerRadius="5"><ContentPresenter/></Border>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="row" Property="Background" Value="#EDF2F7"/></Trigger>
+      <Trigger Property="IsSelected" Value="True"><Setter TargetName="row" Property="Background" Value="#DCECFD"/><Setter Property="Foreground" Value="#005598"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+   </Style>
+  </ListBox.ItemContainerStyle>
   <ListBox.ContextMenu>
    <ContextMenu Opened="FileMenuOpened">
     <MenuItem x:Name="MenuOpen" Header="打开" Click="MenuOpenClick"/>
-    <MenuItem x:Name="MenuCopySelected" Header="复制到…" Click="CopyClick"/>
+    <MenuItem x:Name="MenuCopySelected" Header="复制到…" Click="MenuCopyClick"/>
     <Separator/>
     <MenuItem x:Name="MenuCopyName" Header="复制名称" Click="MenuCopyNameClick"/>
    </ContextMenu>
   </ListBox.ContextMenu>
  <ListBox.ItemTemplate><DataTemplate>
- <Grid Background="Transparent">
- <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition/><ColumnDefinition Width="138"/><ColumnDefinition Width="80"/></Grid.ColumnDefinitions>
- <CheckBox VerticalAlignment="Center" Focusable="False" PreviewMouseLeftButtonDown="FileCheckBoxClick" IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem},Mode=OneWay}"/>
- <DockPanel Grid.Column="1">
+ <Grid Background="Transparent" MinHeight="34">
+ <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition/><ColumnDefinition Width="138"/><ColumnDefinition Width="80"/></Grid.ColumnDefinitions>
+ <CheckBox HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Padding="0" Background="Transparent" ClickMode="Press" Focusable="False" IsChecked="{Binding IsChecked, Mode=TwoWay}" Click="FileCheckClick"/>
+ <DockPanel Grid.Column="1" VerticalAlignment="Center">
  <TextBlock FontSize="18" Margin="0,0,9,0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center">
  <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#1973BC"/><Setter Property="Text" Value="&#xE8A5;"/><Style.Triggers><DataTrigger Binding="{Binding Folder}" Value="True"><Setter Property="Foreground" Value="#E49F00"/><Setter Property="Text" Value="&#xE8B7;"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
- </TextBlock><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/></DockPanel>
+ </TextBlock><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" VerticalAlignment="Center"/></DockPanel>
  <TextBlock Grid.Column="2" Text="{Binding Time}" FontSize="12" Foreground="#526378" VerticalAlignment="Center"/>
  <TextBlock Grid.Column="3" Text="{Binding Size}" HorizontalAlignment="Right" FontSize="12" Foreground="#526378" VerticalAlignment="Center"/>
  </Grid>
