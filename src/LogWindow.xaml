@@ -1,5 +1,5 @@
 <Window x:Class="TimeBackup.LogWindow"
- xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:TimeBackup"
  Title="备份日志与异常明细" Width="1020" Height="640" MinWidth="700" MinHeight="440" WindowStartupLocation="CenterOwner"
  ShowInTaskbar="False" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" Foreground="{DynamicResource FgPrimary}" Background="{DynamicResource BgWindow}"
  Icon="ReFilesForWindows.ico" PreviewKeyDown="LogKey">
@@ -52,7 +52,7 @@
    </Grid.RowDefinitions>
    <DockPanel Grid.Row="0">
     <TextBlock x:Name="RunsHeading" DockPanel.Dock="Top" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource FgSecondary}" Margin="0,0,0,6"/>
-    <DataGrid x:Name="Runs" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
+    <DataGrid x:Name="Runs" local:SmoothScroll.Enable="True" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
               GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource DividerBrush}" RowHeight="34" ColumnHeaderHeight="34"
               CanUserSortColumns="False" BorderBrush="{DynamicResource BorderControl}" Background="{DynamicResource BgSurface}" RowBackground="{DynamicResource BgSurface}" Foreground="{DynamicResource FgPrimary}"
               ScrollViewer.HorizontalScrollBarVisibility="Auto" SelectionChanged="RunSelected">
@@ -86,7 +86,7 @@
    <DockPanel Grid.Row="2">
     <TextBlock x:Name="IssueHeading" DockPanel.Dock="Top" Text="异常文件明细" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource FgSecondary}" Margin="0,2,0,6"/>
     <Grid>
-     <DataGrid x:Name="IssuesGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
+     <DataGrid x:Name="IssuesGrid" local:SmoothScroll.Enable="True" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
                GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource DividerBrush}" RowHeight="36" ColumnHeaderHeight="34"
                CanUserSortColumns="False" BorderBrush="{DynamicResource BorderControl}" Background="{DynamicResource BgSurface}" RowBackground="{DynamicResource BgSurface}" Foreground="{DynamicResource FgPrimary}"
                ScrollViewer.HorizontalScrollBarVisibility="Auto" SelectionChanged="IssueSelected">

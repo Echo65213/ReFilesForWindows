@@ -1,6 +1,6 @@
 ﻿; ReFilesForWindows Inno Setup 6 Bilingual Installer Script (zh-CN / en-US)
 #ifndef AppVersion
-  #define AppVersion "0.9.3"
+  #define AppVersion "0.9.4"
 #endif
 #ifndef StageDir
   #define StageDir "..\artifacts\.installer-stage"
@@ -95,10 +95,13 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  ResultCode: Integer;
 begin
   if CurUninstallStep = usUninstall then
   begin
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ReFilesForWindows');
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ReFilesForWindowns');
+    Exec(ExpandConstant('{sys}\schtasks.exe'), '/Delete /TN "ReFilesForWindows" /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
 end;

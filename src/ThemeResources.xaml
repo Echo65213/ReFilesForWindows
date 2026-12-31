@@ -136,6 +136,11 @@
   <Setter Property="Foreground" Value="{DynamicResource FgPrimary}"/>
   <Setter Property="BorderBrush" Value="{DynamicResource BorderControl}"/>
   <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource DividerBrush}"/>
+  <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/>
+  <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+  <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/>
+  <Setter Property="VirtualizingPanel.CacheLength" Value="1,1"/>
+  <Setter Property="VirtualizingPanel.CacheLengthUnit" Value="Page"/>
  </Style>
 
  <Style TargetType="DataGridColumnHeadersPresenter">

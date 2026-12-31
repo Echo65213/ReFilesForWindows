@@ -28,7 +28,7 @@ partial class SettingsDialog : Window
         Hour.ItemsSource=Enumerable.Range(0,24).Select(i=>$"{i:00}:00");
         Hour.SelectedIndex=p?.Hour??20;
         Login.IsChecked=p?.Login??false;
-        UseVss.IsChecked=p?.UseVss??false;
+        UseVss.IsChecked=p?.UseVss??ShadowSet.IsElevated;
         if(p!=null){
             Quota.Text=(p.QuotaBytes/1073741824m).ToString("0.########");
             Target.Text=p.Target;
@@ -159,7 +159,9 @@ partial class SettingsDialog : Window
             VssAdminBanner.SetResourceReference(Border.BackgroundProperty,"ToastBg");
             VssAdminBanner.SetResourceReference(Border.BorderBrushProperty,"ToastBorder");
             VssAdminText.SetResourceReference(TextBlock.ForegroundProperty,"ToastFg");
-            VssAdminText.Text=T("✓ 当前已以管理员身份运行，保存后即可使用 VSS 卷影快照。","✓ Running as Administrator. Save settings to enable VSS shadow copies.");
+            VssAdminText.Text=T(
+                "✓ 当前已以管理员身份运行，保存后即可使用 VSS 卷影快照（同时勾选开机自启时将自动配置免 UAC 高权限登录任务）。",
+                "✓ Running as Administrator. Save settings to enable VSS (enabling auto-start also registers an elevated logon task without future UAC prompts).");
             RestartAdminButton.Visibility=Visibility.Collapsed;
         }else{
             VssAdminBanner.SetResourceReference(Border.BackgroundProperty,"WarnBg");

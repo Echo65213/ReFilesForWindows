@@ -95,8 +95,8 @@ partial class HelpWindow : Window
             T("设置备份频率和后台运行方式","Configure schedules and background tray operation"),
             [
                 (T("自动启动和定时备份","Auto-start and scheduled runs"),
-                 T("勾选「开机自动启动」后，登录 Windows 时程序会进入托盘。还需选择每 15 分钟、每 30 分钟、每小时或每天的备份计划。「仅手动」不会定时执行。",
-                   "Enable \"Start automatically at Windows sign-in\" to launch directly into the system tray. Choose a schedule (every 15 min, 30 min, hourly, or daily); \"Manual only\" disables automatic runs.")),
+                 T("勾选「开机自动启动」后，登录 Windows 时程序会进入托盘。如果同时启用了 VSS 且当前为管理员身份，程序会自动注册高权限登录任务，之后开机无需再次点击 UAC 弹窗即可直接进行 VSS 定时备份。「仅手动」不会定时执行。",
+                   "Enable \"Start automatically at Windows sign-in\" to launch directly into the system tray. When VSS is also enabled while running as Administrator, ReFilesForWindows registers an elevated Windows logon task so future sign-ins run VSS schedules automatically without UAC prompts. \"Manual only\" disables automatic runs.")),
                 (T("暂停、继续、异常日志和退出","Pause, resume, logs, and exit"),
                  T("关闭主窗口后，程序仍在托盘运行。右键托盘图标可以暂停、继续、查看异常日志或退出。退出后定时任务会停止。手动备份完成会提示结果；定时备份完全成功时保持安静，若出现部分文件未更新或整轮失败会通过托盘通知提醒。",
                    "Closing the window minimizes ReFilesForWindows to the tray. Right-click the tray icon to Pause, Resume, open Logs & Issues, or Exit. Manual backups show completion feedback; scheduled backups stay silent on full success and alert you via tray notifications on partial updates or failures.")),

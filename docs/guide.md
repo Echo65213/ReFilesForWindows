@@ -1,6 +1,6 @@
-# ReFilesForWindows 0.9.3
+# ReFilesForWindows 0.9.4
 
-运行 artifacts/ReFilesForWindows-0.9.3-免安装版.exe（或使用 artifacts/ReFilesForWindows-0.9.3-安装版.exe 安装，均已内置 .NET 10 运行时），要求 Windows 10（1809 及以上）或 Windows 11 x64 和本地 NTFS。应用使用系统 winsqlite3.dll，无数据库服务或第三方 NuGet 包。退出其他运行中的旧版托盘程序后再使用。配置独立存储在 %LOCALAPPDATA%\TimeBackup\settings-v3.json。从 0.6.3 升级时将自动更新索引到版本 5，请预留空间并使用新版继续访问。
+运行 artifacts/ReFilesForWindows-0.9.4-免安装版.exe（或使用 artifacts/ReFilesForWindows-0.9.4-安装版.exe 安装，均已内置 .NET 10 运行时），要求 Windows 10（1809 及以上）或 Windows 11 x64 和本地 NTFS。应用使用系统 winsqlite3.dll，无数据库服务或第三方 NuGet 包。退出其他运行中的旧版托盘程序后再使用。配置独立存储在 %LOCALAPPDATA%\TimeBackup\settings-v3.json。从 0.6.3 升级时将自动更新索引到版本 5，请预留空间并使用新版继续访问。
 
 ## 开始
 
@@ -40,7 +40,7 @@
 
 迁移时请选择独立 NTFS 空文件夹。程序在临时目录内逐条核验和重写日志、校验正文和命名流，再重建索引并比对统计。取消或出错时仍保留原仓库。完成后请先抽查重要历史文件。
 
-新文件写入后回读校验。复用时，64 KiB 及以下文件每次校验正文，大文件在 NTFS 变更记录改变、校验记录缺失或到期时重新校验。校验有效期分散在 7 至 28 天。失效断点数据会隔离到 `.resume` 中以 `.orphan` 结尾的文件，仍会占用磁盘空间。
+新文件写入后回读校验并记录校验缓存。复用时，历史对象在 NTFS 变更记录改变、校验记录缺失或到期时重新校验。校验有效期分散在 7 至 28 天。失效断点数据会隔离到 `.resume` 中以 `.orphan` 结尾的文件，仍会占用磁盘空间。
 
 ## 性能与复测
 

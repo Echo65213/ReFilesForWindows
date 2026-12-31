@@ -71,9 +71,17 @@ partial class MainWindow : Window
         InitializeComponent();
         ThemeManager.Attach(this);
         ApplyLanguage();
-        toastTimer.Tick+=(_,_)=>{toastTimer.Stop();ToastBanner.Visibility=Visibility.Collapsed;};
+        toastTimer.Tick+=(_,_)=>{toastTimer.Stop();ToastBanner.Visibility=Visibility.Collapsed;UpdateVssBanner();};
         progressDelayTimer.Tick+=(_,_)=>{progressDelayTimer.Stop();if(app.Busy)ProgressBanner.Visibility=Visibility.Visible;};
-        Loaded+=(_,_)=>{app.Changed+=Refresh;L10n.LanguageChanged+=OnLanguageChanged;ThemeManager.ThemeChanged+=Refresh;LoadHistory();};
+        Loaded+=(_,_)=>{
+            app.Changed+=Refresh;L10n.LanguageChanged+=OnLanguageChanged;ThemeManager.ThemeChanged+=Refresh;
+            LoadHistory();
+            if(!string.IsNullOrEmpty(app.PendingNotice)){
+                var notice=app.PendingNotice;
+                app.PendingNotice=null;
+                ShowToast(notice);
+            }
+        };
         Closed+=(_,_)=>{toastTimer.Stop();progressDelayTimer.Stop();request++;StopQuery();app.Changed-=Refresh;L10n.LanguageChanged-=OnLanguageChanged;ThemeManager.ThemeChanged-=Refresh;};
     }
     static bool SameSource(Source a,Source b)=>
@@ -225,10 +233,54 @@ partial class MainWindow : Window
     {
         ToastText.Text="✓  "+text;
         ToastBanner.Visibility=Visibility.Visible;
+        VssBanner.Visibility=Visibility.Collapsed;
         toastTimer.Stop();
         toastTimer.Start();
     }
-    void DismissToastClick(object sender,RoutedEventArgs e){toastTimer.Stop();ToastBanner.Visibility=Visibility.Collapsed;}
+    void DismissToastClick(object sender,RoutedEventArgs e){toastTimer.Stop();ToastBanner.Visibility=Visibility.Collapsed;UpdateVssBanner();}
+    void UpdateVssBanner()
+    {
+        if(app.Busy||ShadowSet.IsElevated||ToastBanner.Visibility==Visibility.Visible){
+            VssBanner.Visibility=Visibility.Collapsed;
+            return;
+        }
+        bool vssEnabled=app.Plan is {UseVss:true};
+        if(vssEnabled){
+            VssBanner.SetResourceReference(Border.BackgroundProperty,"WarnBg");
+            VssBanner.SetResourceReference(Border.BorderBrushProperty,"WarnBorder");
+            VssBannerText.SetResourceReference(TextBlock.ForegroundProperty,"WarnFg");
+            VssBannerText.Text=T(
+                "当前计划已启用卷影快照（VSS），但程序未以管理员身份运行，备份将会报错。",
+                "VSS is enabled in your plan, but the app is not running as Administrator—backups will fail.");
+            VssBannerAction.Content=T("立即以管理员重启","Restart as Admin");
+            VssBannerDismiss.Visibility=Visibility.Collapsed;
+            VssBanner.Visibility=Visibility.Visible;
+            return;
+        }
+        if(app.VssTipDismissed){
+            VssBanner.Visibility=Visibility.Collapsed;
+            return;
+        }
+        VssBanner.SetResourceReference(Border.BackgroundProperty,"ProgressBg");
+        VssBanner.SetResourceReference(Border.BorderBrushProperty,"ProgressBorder");
+        VssBannerText.SetResourceReference(TextBlock.ForegroundProperty,"ProgressTitleFg");
+        VssBannerDismiss.SetResourceReference(Control.ForegroundProperty,"ProgressDetailFg");
+        VssBannerText.Text=T(
+            "开启卷影快照（VSS）可备份正在使用的文件（需管理员权限；开启自启后以后开机免弹窗）。",
+            "Enable Volume Shadow Copy (VSS) to back up in-use files (requires Admin; auto-start runs elevated without UAC prompts).");
+        VssBannerAction.Content=T("以管理员重启并开启","Restart as Admin & Enable");
+        VssBannerDismiss.Content=T("暂不需要","Not now");
+        VssBannerDismiss.Visibility=Visibility.Visible;
+        VssBanner.Visibility=Visibility.Visible;
+    }
+    void VssBannerActionClick(object sender,RoutedEventArgs e)
+    {
+        if(app.Busy)return;
+        bool enableVss=app.Plan is not {UseVss:true};
+        if(!app.RestartAsAdmin(enableVss))
+            MessageBox.Show(this,T("已取消管理员权限授权。","Administrator elevation was cancelled."),T("提示","Notice"),MessageBoxButton.OK,MessageBoxImage.Information);
+    }
+    void VssBannerDismissClick(object sender,RoutedEventArgs e)=>app.DismissVssTip();
     void Refresh()
     {
         Mode.Text=app.Mode;State.Text=app.Message;
@@ -289,6 +341,7 @@ partial class MainWindow : Window
             TaskProgress.Value=0;
             TaskbarProgress.ProgressState=System.Windows.Shell.TaskbarItemProgressState.None;
         }
+        UpdateVssBanner();
     }
     public void ResetAndLoadHistory(){activeSource=null;path.Clear();historyPage=0;LoadHistory();}
     public async void LoadHistory(bool paging=false)

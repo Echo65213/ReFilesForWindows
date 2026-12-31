@@ -780,17 +780,32 @@ Check(IsBlockedPreviewExtension("run.exe")&&IsBlockedPreviewExtension("script.ps
           FindEntryOffset(psPlan,ps1,["PerSrcA"],"Café.txt",default,"",0,false)==3,
           "时间轴与目录定位偏移计算精确匹配");
 
-    // P1-5: Migrated large (>64 KiB) objects populate verified cache immediately.
+    // P1-5 & Plan A: All backed-up and migrated files (including <=64 KiB) populate verified cache,
+    // while any 1-byte source change still triggers a new backup and history tampering invalidates cache.
     var bigSrc=Dir("MigVerifiedSrc");
+    var smallTracked=Path.Combine(bigSrc,"small.txt");
+    File.WriteAllText(smallTracked,"hello");
     File.WriteAllBytes(Path.Combine(bigSrc,"payload.bin"),new byte[200_000]);
     var bigPlan=Configure(Dir("MigVerifiedOld"),[bigSrc],0,0,false);
     var bigSnap=Job().Backup(bigPlan);
+    var smallEntry=ListFolder(bigPlan,bigSnap,["MigVerifiedSrc"],default,0,10).Single(x=>x.Name=="small.txt");
+    using(var oldIdx=new DirectoryIndex(bigPlan.Target)){
+        using var sh=Open(ObjectFile(bigPlan.Target,smallEntry));
+        Check(oldIdx.IsVerified(smallEntry,Stat(sh).Change),"小文件备份后自动写入校验缓存");
+    }
+    File.WriteAllText(smallTracked,"hell0");
+    var bigSnap2=Job().Backup(bigPlan);
+    Check(bigSnap2.Copied==1&&bigSnap2.Linked==1&&File.ReadAllText(At(bigSnap2,@"MigVerifiedSrc\small.txt"))=="hell0",
+          "小文件进入校验缓存后，源文件 1 字节改动仍立即触发新备份");
     var bigMigrated=Job().Migrate(bigPlan,Dir("MigVerifiedNew"));
-    var migratedEntry=ListFolder(bigMigrated,History(bigMigrated).First(),["MigVerifiedSrc"],default,0,10).Single();
+    var migratedEntries=ListFolder(bigMigrated,History(bigMigrated).First(),["MigVerifiedSrc"],default,0,10).ToArray();
     using(var migratedIdx=new DirectoryIndex(bigMigrated.Target)){
-        using var h=Open(ObjectFile(bigMigrated.Target,migratedEntry));
-        var st=Stat(h);
-        Check(migratedIdx.IsVerified(migratedEntry,st.Change),"迁移后自动写入大文件校验缓存，首轮备份无需全盘重算");
+        bool allVerified=true;
+        foreach(var migEntry in migratedEntries){
+            using var h=Open(ObjectFile(bigMigrated.Target,migEntry));
+            allVerified&=migratedIdx.IsVerified(migEntry,Stat(h).Change);
+        }
+        Check(allVerified,"迁移后自动写入大小文件校验缓存，首轮备份无需全盘重算");
     }
 
     // P1-7: Entry.Size formats GB cleanly.

@@ -37,10 +37,14 @@ sealed class Program : Application
     string idleStatusKey="unconfigured";
     static string Settings=>Path.Combine(Home,"settings-v3.json");
     static string PauseFile=>Path.Combine(Home,"paused-v3");
+    static string VssTipDismissFile=>Path.Combine(Home,"vss-tip-dismissed-v3");
+    public bool VssTipDismissed {get;private set;}
+    public string? PendingNotice {get;set;}
     static readonly Regex PercentRegex=new(@"^(\d+(?:\.\d+)?)%",RegexOptions.Compiled);
     const string RunKeyPath=@"Software\Microsoft\Windows\CurrentVersion\Run";
     const string RunValueName="ReFilesForWindows";
     const string LegacyRunValueName="ReFilesForWindowns";
+    const string ScheduledTaskName="ReFilesForWindows";
 
     [STAThread]
     static void Main(string[] args)
@@ -60,7 +64,7 @@ sealed class Program : Application
         if(!first){show.Set();return;}
         var app=new Program{ShutdownMode=ShutdownMode.OnExplicitShutdown,instanceGate=gate};
         var wait=ThreadPool.RegisterWaitForSingleObject(show,(_,_)=>app.Dispatcher.InvokeAsync(app.ShowWindow),null,-1,false);
-        app.Startup+=(_,_)=>app.Start(args.Contains("--tray"));
+        app.Startup+=(_,_)=>app.Start(args.Contains("--tray"),args.Contains("--enable-vss"));
         try{app.Run();}
         finally{
             wait.Unregister(null);
@@ -101,10 +105,11 @@ sealed class Program : Application
         if(!Busy&&idleStatusKey.Length>0)SetIdleStatus(idleStatusKey);
         Changed?.Invoke();
     }
-    void Start(bool background)
+    void Start(bool background,bool enableVss)
     {
         L10n.Load(Home);
         ThemeManager.Initialize(Home);
+        VssTipDismissed=File.Exists(VssTipDismissFile);
         _=Task.Run(Engine.CleanPreviews);
         SetIdleStatus("unconfigured");
         L10n.LanguageChanged+=OnLanguageChanged;
@@ -143,35 +148,126 @@ sealed class Program : Application
                 Plan=Read<Plan>(Settings);
                 if(Plan.QuotaBytes<0||Plan.Sources.Length==0||Plan.Minutes is not (0 or 15 or 30 or 60 or 1440)||Plan.Hour is <0 or >23)
                     throw new IOException(T("配置格式不正确","Invalid settings format"));
-                if(Plan.Login)TrySyncStartup(true);
+                if(enableVss&&ShadowSet.IsElevated&&!Plan.UseVss){
+                    Plan=Plan with {UseVss=true};
+                    Save(Settings,Plan);
+                    PendingNotice=T("已以管理员身份启用卷影快照（VSS）","Windows Volume Shadow Copy (VSS) enabled with Administrator privileges");
+                }
+                if(Plan.Login)TrySyncStartup(true,Plan.UseVss);
                 SetIdleStatus("loaded");
                 Schedule();
+            }else if(enableVss&&ShadowSet.IsElevated){
+                PendingNotice=T("已以管理员身份运行，前往「设置」即可默认启用卷影快照（VSS）","Running as Administrator; VSS will be pre-enabled when you open Settings");
             }
         }catch(Exception e){Plan=null;idleStatusKey="";Message=T("配置未加载：","Failed to load settings: ")+e.Message;background=false;}
         if(!background)ShowWindow();
     }
-    static void SyncStartup(bool enabled)
+    public void DismissVssTip()
+    {
+        VssTipDismissed=true;
+        try{
+            Directory.CreateDirectory(Home);
+            File.WriteAllText(VssTipDismissFile,"1");
+        }catch{}
+        Changed?.Invoke();
+    }
+    static int RunSchtasks(params string[] arguments)
+    {
+        var psi=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"schtasks.exe")){
+            UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true
+        };
+        foreach(var a in arguments)psi.ArgumentList.Add(a);
+        using var proc=Process.Start(psi)??throw new IOException("schtasks.exe failed to start");
+        if(!proc.WaitForExit(10000)){
+            try{proc.Kill();}catch{}
+            throw new IOException(T("配置高权限计划任务超时","Timed out configuring elevated startup task"));
+        }
+        return proc.ExitCode;
+    }
+    static void InstallElevatedStartupTask(string exePath)
+    {
+        var sid=System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value
+            ??throw new IOException(T("无法读取当前用户身份","Unable to resolve current user SID"));
+        string escSid=System.Security.SecurityElement.Escape(sid)??sid;
+        string escExe=System.Security.SecurityElement.Escape(exePath)??exePath;
+        string xml=$"""
+            <?xml version="1.0" encoding="UTF-16"?>
+            <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+              <Triggers>
+                <LogonTrigger>
+                  <Enabled>true</Enabled>
+                  <UserId>{escSid}</UserId>
+                </LogonTrigger>
+              </Triggers>
+              <Principals>
+                <Principal id="Author">
+                  <UserId>{escSid}</UserId>
+                  <LogonType>InteractiveToken</LogonType>
+                  <RunLevel>HighestAvailable</RunLevel>
+                </Principal>
+              </Principals>
+              <Settings>
+                <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+                <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+                <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+                <AllowHardTerminate>false</AllowHardTerminate>
+                <StartWhenAvailable>true</StartWhenAvailable>
+                <AllowStartOnDemand>true</AllowStartOnDemand>
+                <Enabled>true</Enabled>
+                <Hidden>false</Hidden>
+                <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+              </Settings>
+              <Actions Context="Author">
+                <Exec>
+                  <Command>{escExe}</Command>
+                  <Arguments>--tray</Arguments>
+                </Exec>
+              </Actions>
+            </Task>
+            """;
+        var xmlPath=Path.Combine(Path.GetTempPath(),"ReFilesForWindows-task-"+Guid.NewGuid().ToString("N")+".xml");
+        try{
+            File.WriteAllText(xmlPath,xml,System.Text.Encoding.Unicode);
+            if(RunSchtasks("/Create","/TN",ScheduledTaskName,"/XML",xmlPath,"/F")!=0)
+                throw new IOException(T("注册高权限开机任务失败","Failed to register elevated logon task"));
+        }finally{
+            try{if(File.Exists(xmlPath))File.Delete(xmlPath);}catch{}
+        }
+    }
+    static void RemoveElevatedStartupTask()
+    {
+        try{RunSchtasks("/Delete","/TN",ScheduledTaskName,"/F");}catch{}
+    }
+    static void SyncStartup(bool enabled,bool useVss)
     {
         if(string.IsNullOrWhiteSpace(Environment.ProcessPath))return;
         string expected="\""+Environment.ProcessPath+"\" --tray";
         using var key=Registry.CurrentUser.CreateSubKey(RunKeyPath);
         if(key.GetValue(LegacyRunValueName)!=null)key.DeleteValue(LegacyRunValueName,false);
-        if(enabled){
-            if(!string.Equals(key.GetValue(RunValueName) as string,expected,StringComparison.OrdinalIgnoreCase))
-                key.SetValue(RunValueName,expected);
-        }else if(key.GetValue(RunValueName)!=null){
-            key.DeleteValue(RunValueName,false);
+        if(!enabled){
+            if(key.GetValue(RunValueName)!=null)key.DeleteValue(RunValueName,false);
+            RemoveElevatedStartupTask();
+            return;
         }
+        if(useVss&&ShadowSet.IsElevated){
+            InstallElevatedStartupTask(Environment.ProcessPath);
+            if(key.GetValue(RunValueName)!=null)key.DeleteValue(RunValueName,false);
+            return;
+        }
+        if(!string.Equals(key.GetValue(RunValueName) as string,expected,StringComparison.OrdinalIgnoreCase))
+            key.SetValue(RunValueName,expected);
+        if(ShadowSet.IsElevated)RemoveElevatedStartupTask();
     }
-    static void TrySyncStartup(bool enabled)
+    static void TrySyncStartup(bool enabled,bool useVss)
     {
-        try{SyncStartup(enabled);}catch{}
+        try{SyncStartup(enabled,useVss);}catch{}
     }
-    public bool RestartAsAdmin()
+    public bool RestartAsAdmin(bool enableVss=false)
     {
         if(Busy||string.IsNullOrWhiteSpace(Environment.ProcessPath))return false;
         try{
-            Process.Start(new ProcessStartInfo(Environment.ProcessPath,"--wait-restart"){UseShellExecute=true,Verb="runas"});
+            string args=enableVss?"--wait-restart --enable-vss":"--wait-restart";
+            Process.Start(new ProcessStartInfo(Environment.ProcessPath,args){UseShellExecute=true,Verb="runas"});
             exiting=true;
             ReleaseInstanceGate();
             Shutdown();
@@ -198,7 +294,7 @@ sealed class Program : Application
         Plan=p; failures=0;
         SetIdleStatus("saved");
         Schedule();
-        try{SyncStartup(p.Login);}
+        try{SyncStartup(p.Login,p.UseVss);}
         catch(Exception ex){idleStatusKey="";Message+=T("，登录自启设置失败：",". Failed to update startup entry: ")+ex.Message;}
     }
     public void TogglePause()

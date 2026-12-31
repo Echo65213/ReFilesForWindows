@@ -175,11 +175,11 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         if(saved.Id!=prior.Index||new FileInfo(before).Length!=prior.Length||
            !File.GetAttributes(before).HasFlag(FileAttributes.ReadOnly)||File.GetLastWriteTimeUtc(before)!=prior.Modified)
             throw new IOException(L10n.T("历史文件异常，请执行完整性检查：","Historical object mismatch, please run integrity verification: ")+before);
-        using var input=File.OpenRead(before);
-        if(prior.Length<=65536||!catalog.IsVerified(prior,saved.Change)){
+        if(!catalog.IsVerified(prior,saved.Change)){
+            using var input=File.OpenRead(before);
             if(Transfer(input,prior.Name,null)!=prior.Hash||Stat(held).Change!=saved.Change)
                 throw new IOException(L10n.T("历史文件校验失败：","Historical file checksum mismatch: ")+before);
-            if(prior.Length>65536)catalog.RecordVerified(prior,saved.Change);
+            catalog.RecordVerified(prior,saved.Change);
         }
         CheckOrCopyStreams(before,null,prior.Streams);
     }
@@ -439,7 +439,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                         copied++;
                         var entry=new Entry(fileName,false,size,modified,sourceId,hash,createdInfo.Id,streams.Length==0?null:streams,catalog.Id+"."+objectId);
                         catalog.Put(folderIndex,entry);
-                        if(size>65536)catalog.RecordVerified(entry,createdInfo.Change);
+                        catalog.RecordVerified(entry,createdInfo.Change);
                         stagedFile=null;
                         return;
                     }

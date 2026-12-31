@@ -1,5 +1,5 @@
 <Window x:Class="TimeBackup.SearchDialog"
- xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:TimeBackup"
  Title="全局搜索" Width="980" Height="580" MinWidth="740" MinHeight="380" WindowStartupLocation="CenterOwner"
  FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" Foreground="{DynamicResource FgPrimary}" Background="{DynamicResource BgWindow}" Icon="ReFilesForWindows.ico">
  <DockPanel Margin="18">
@@ -134,7 +134,7 @@
    <TextBlock x:Name="Status" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource FgMuted}" Margin="0,0,10,0"/>
   </DockPanel>
   <TextBox DockPanel.Dock="Bottom" IsReadOnly="True" Text="{Binding SelectedItem.FullPath,ElementName=Results,Mode=OneWay}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" MaxHeight="65" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Background="Transparent" Foreground="{DynamicResource FgMuted}" FontSize="12" BorderThickness="0" Padding="2,4" Margin="0,8,0,0"/>
-  <DataGrid x:Name="Results" PreviewKeyDown="ResultKey" PreviewMouseDoubleClick="ResultDoubleClick" PreviewMouseRightButtonDown="ResultRightClick" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
+  <DataGrid x:Name="Results" local:SmoothScroll.Enable="True" PreviewKeyDown="ResultKey" PreviewMouseDoubleClick="ResultDoubleClick" PreviewMouseRightButtonDown="ResultRightClick" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
     GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource DividerBrush}" RowHeight="38" ColumnHeaderHeight="36" CanUserSortColumns="False"
     BorderBrush="{DynamicResource BorderControl}" Background="{DynamicResource BgSurface}" RowBackground="{DynamicResource BgSurface}" Foreground="{DynamicResource FgPrimary}" SelectionChanged="SelectionChanged">
    <DataGrid.ContextMenu>

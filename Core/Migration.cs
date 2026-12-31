@@ -153,7 +153,7 @@ public sealed partial class Engine
             File.SetAttributes(copy,FileAttributes.ReadOnly);
             using var copiedHandle=Open(copy);
             var copiedStat=Stat(copiedHandle);
-            if(entry.Length>65536&&entry.ObjectKey.Length>0)verifiedObjects.Add((entry.ObjectKey,copiedStat.Change));
+            if(entry.ObjectKey.Length>0)verifiedObjects.Add((entry.ObjectKey,copiedStat.Change));
             transferred+=entry.Length+(entry.Streams?.Sum(x=>x.Length)??0);
             return entry with {Index=copiedStat.Id};
         }
