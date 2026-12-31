@@ -73,7 +73,10 @@ partial class HelpWindow : Window
                    "Click any folder in the breadcrumb bar to jump directly to it. You can also click \"↑ Up\", press the mouse Back button, Alt + ←, or Backspace while the file list has focus.")),
                 (T("复制到独立位置","Copy to a separate folder"),
                  T("勾选行左侧复选框（或按空格键）可独立多选要还原的文件和文件夹，互不影响单击高亮与双击预览；若未勾选复选框，也可以直接点击「复制到…」复制当前高亮项。目标目录不能与来源或备份位置重叠。遇到同名项时，选「是」会自动编号保留两份，选「否」会跳过整个同名项。",
-                   "Use the left checkboxes (or Space) to independently multi-select files and folders for restore without interfering with row highlight or double-click preview; if nothing is checked, \"Copy to…\" copies the currently highlighted item. The destination cannot overlap any source or backup folder. When an item already exists, choosing Yes keeps both with an auto-numbered name; choosing No skips the existing item."))
+                   "Use the left checkboxes (or Space) to independently multi-select files and folders for restore without interfering with row highlight or double-click preview; if nothing is checked, \"Copy to…\" copies the currently highlighted item. The destination cannot overlap any source or backup folder. When an item already exists, choosing Yes keeps both with an auto-numbered name; choosing No skips the existing item.")),
+                (T("重装系统或更换电脑后从备份盘恢复","Recover from a backup drive after reinstalling Windows or switching PCs"),
+                 T("所有历史文件、时间轴和索引都完整保存在备份盘中。在新电脑安装并打开 ReFilesForWindows 后，直接点击主界面或设置中的「从备份盘恢复…」，选中原备份盘里的专用文件夹即可进入仅恢复模式——无需先添加来源目录，也不会触发自动备份或清理，可直接按时间轴或全局搜索取回所有历史文件。",
+                   "All backed-up files, timelines, and indexes live on the backup drive itself. After installing ReFilesForWindows on a new or reinstalled PC, click \"Restore from Backup Drive…\" on the main screen or in Settings and select your existing backup folder to open it in restore-only mode—no source folders required and no automatic backups or pruning will run."))
             ]);
 
         AddTopic(

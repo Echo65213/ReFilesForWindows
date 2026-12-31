@@ -199,6 +199,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         RemovedSnapshots=0;
         ResumedBytes=0;
         CacheWarning=null;
+        if(p.Sources.Length==0)throw new IOException(L10n.T("当前为仅恢复模式，未配置备份来源。请先在设置中添加来源文件夹。","Currently in restore-only mode with no source folders. Add source folders in Settings first."));
         CheckRepo(p);
         using var pin=Open(p.Target,true);
         using var guard=WriterLock(p.Target);

@@ -67,7 +67,7 @@ jobs:
             ""
             "### 本版本亮点 / What's New in $tag"
             ""
-            "- **补充 Windows SmartScreen 下载运行说明 / Added Windows SmartScreen download notice** — 在双语 README、操作指南与 Release 发布说明中补充个人开源未签名安装包首次运行遇到 SmartScreen 蓝框的原因、SHA-256 核对方式与解除锁定步骤。Added clear bilingual SmartScreen guidance and SHA-256 verification tips across READMEs, the guide, and GitHub Release notes."
+            "- **新增「从备份盘恢复…」入口（仅恢复模式）/ Added \"Restore from Backup Drive…\" (restore-only mode)** — 重装系统或更换电脑后，无需先配置备份来源即可直接选中已有备份盘打开仓库，完整浏览历史文件夹、时间轴与全局搜索并校验取回文件；仅恢复模式下自动禁用写入备份、定时调度与配额清理，防止误改旧备份盘，后续在设置中添加来源即可无缝继续备份。After reinstalling Windows or switching PCs, open an existing backup drive directly from the main screen or Settings without adding source folders first; backups, schedules, and quota pruning stay disabled until you add sources in Settings."
             ""
             "### SHA-256 校验值"
             ""

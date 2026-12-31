@@ -66,7 +66,7 @@ partial class MainWindow : Window
     const int PageSize=500,HistorySize=60;
     System.Threading.CancellationTokenSource? query;
     void StopQuery(){query?.Cancel();query?.Dispose();query=null;}
-    bool loading,busyVisuals;
+    bool loading,busyVisuals,openingRestore;
     internal MainWindow(Program owner)
     {
         app=owner;
@@ -135,7 +135,8 @@ partial class MainWindow : Window
     }
     string EmptyTimelineMessage()
     {
-        if(app.Plan==null)return T("在右上角设置中选择备份文件夹","Open Settings in the top right to choose folders to back up");
+        if(app.Plan==null)return T("尚未配置备份计划。\n可点击下方「配置新备份」保护文件夹，或直接「从备份盘恢复…」读取已有备份盘。","No backup plan configured yet.\nClick \"Set Up Backup\" to protect folders, or \"Restore from Backup Drive…\" to open an existing repository.");
+        if(app.IsRestoreOnly&&!hasHistory)return T("该备份目录中暂无历史快照。可点击「设置」更换备份盘，或添加来源开始备份。","No historical snapshots found in this folder. Open Settings to choose another backup drive or add source folders.");
         if(OnlyChanged.IsChecked==true)return T("该文件夹没有包含文件变化的时间点，可取消勾选「仅看有变化」","No snapshots with file changes for this folder. Uncheck 'Changes only' to view all.");
         if(activeSource!=null&&hasHistory)
             return T($"「{activeSource.Alias}」尚未生成备份，点击“立即备份”即可创建第一个时间点",$"\"{activeSource.Alias}\" has no snapshots yet. Click \"Back Up Now\" to create its first snapshot.");
@@ -144,6 +145,8 @@ partial class MainWindow : Window
     void ApplyLanguage()
     {
         Setup.Content=T("⚙  设置","⚙  Settings");
+        EmptySetupButton.Content=T("配置新备份","Set Up Backup");
+        EmptyRestoreButton.Content=T("从备份盘恢复…","Restore from Backup Drive…");
         SearchAll.Content=T("全局搜索","Search All");
         GlobalName.Tag=T("搜索所有备份文件夹和时间点中的文件名…","Search filenames across all folders and snapshots…");
         GlobalName.ToolTip=T("输入文件名，按回车搜索所有文件夹和时间点 (Ctrl+K)","Type a filename and press Enter to search all folders and snapshots (Ctrl+K)");
@@ -259,7 +262,7 @@ partial class MainWindow : Window
     void UpdateVssBanner()
     {
         bool showBusy=app.Busy&&(busyVisuals||app.Paused);
-        if(showBusy||ShadowSet.IsElevated||ToastBanner.Visibility==Visibility.Visible){
+        if(showBusy||ShadowSet.IsElevated||ToastBanner.Visibility==Visibility.Visible||app.IsRestoreOnly){
             VssBanner.Visibility=Visibility.Collapsed;
             return;
         }
@@ -328,12 +331,15 @@ partial class MainWindow : Window
             ModeDot.Fill=ModeIdleBrush;
             Mode.SetResourceReference(TextBlock.ForegroundProperty,"FgSecondary");
         }
-        Setup.IsEnabled=!showBusy;
+        Setup.IsEnabled=!showBusy&&!openingRestore;
+        EmptyActions.Visibility=app.Plan==null&&!showBusy?Visibility.Visible:Visibility.Collapsed;
+        EmptySetupButton.IsEnabled=EmptyRestoreButton.IsEnabled=!showBusy&&!openingRestore;
         SearchAll.IsEnabled=GlobalName.IsEnabled=hasHistory;
         Run.Content=T("立即备份","Back Up Now");
-        Run.IsEnabled=!showBusy&&!app.Paused&&app.Plan!=null;
+        Run.IsEnabled=!showBusy&&!app.Paused&&app.Plan!=null&&!app.IsRestoreOnly;
         Run.ToolTip=showBusy
             ?T($"正在执行{app.ActiveTask??"任务"}，请等待完成后再操作",$"Running {app.ActiveTask??"task"}; please wait until it finishes")
+            :app.IsRestoreOnly?T("当前为仅恢复模式，如需备份请先在设置中添加来源文件夹","Restore-only mode; add source folders in Settings to run backups")
             :app.Paused?T("任务已暂停，请先点击「继续」","Paused; click Resume first"):null;
         Pause.Content=app.Paused?T("继续","Resume"):T("暂停","Pause");
         int checkedCount=rows.Count(r=>r.IsChecked);
@@ -388,7 +394,7 @@ partial class MainWindow : Window
         RebuildSourceUi(prevSource);
         RenderSnapshotHeader();
         ShowEmpty(p==null
-            ?T("在右上角设置中选择备份文件夹","Open Settings in the top right to choose folders to back up")
+            ?EmptyTimelineMessage()
             :T("正在读取备份记录…","Loading backup history…"));
         Refresh();
         try{
@@ -545,7 +551,7 @@ partial class MainWindow : Window
             currentSources=currentSources.OrderBy(s=>rank.GetValueOrDefault(s.Source.Identity,int.MaxValue)).ToArray();
         }
         int stoppedCount=currentSources.Count(x=>x.Stopped);
-        HideStopped.Visibility=stoppedCount>0?Visibility.Visible:Visibility.Collapsed;
+        HideStopped.Visibility=!app.IsRestoreOnly&&stoppedCount>0?Visibility.Visible:Visibility.Collapsed;
         HideStopped.Content=T($"隐藏已停备 ({stoppedCount})",$"Hide stopped ({stoppedCount})");
         bool hide=HideStopped.Visibility==Visibility.Visible&&HideStopped.IsChecked==true;
         visibleSources=hide?currentSources.Where(x=>!x.Stopped).ToArray():currentSources;
@@ -978,14 +984,40 @@ partial class MainWindow : Window
         if(help.WindowState==WindowState.Minimized)help.WindowState=WindowState.Normal;
         help.Activate();
     }
+    async void RestoreFromDriveClick(object sender,RoutedEventArgs e)
+    {
+        if(app.Busy||openingRestore)return;
+        var picker=new Microsoft.Win32.OpenFolderDialog{Title=T("选择已有的 ReFilesForWindows 备份文件夹","Select an existing ReFilesForWindows backup folder")};
+        if(picker.ShowDialog(this)!=true)return;
+        var folder=picker.FolderName;
+        openingRestore=true;
+        Refresh();
+        try{
+            var plan=await Task.Run(()=>OpenExisting(folder));
+            if(!IsLoaded)return;
+            app.Apply(plan);
+            ResetAndLoadHistory();
+            ShowToast(T($"已打开备份盘（仅恢复模式）：{plan.Target}",$"Opened backup drive (restore-only): {plan.Target}"));
+        }catch(Exception ex){
+            if(IsLoaded)MessageBox.Show(this,ex.Message,T("无法打开备份盘","Cannot Open Backup Drive"),MessageBoxButton.OK,MessageBoxImage.Warning);
+        }finally{
+            openingRestore=false;
+            if(IsLoaded)Refresh();
+        }
+    }
     void SettingsClick(object sender,RoutedEventArgs e)=>Edit();
     public void Edit()
     {
-        if(app.Busy||OwnedWindows.Cast<Window>().Any(w=>w is not HelpWindow and not LogWindow))return;
+        if(app.Busy||openingRestore||OwnedWindows.Cast<Window>().Any(w=>w is not HelpWindow and not LogWindow))return;
         var dialog=new SettingsDialog(app){Owner=this};
         if(dialog.ShowDialog()==true){
             if(dialog.MigrationTarget is string target){
                 app.MigrateRepository(target);
+                return;
+            }
+            if(dialog.RestoredFromDrive){
+                ResetAndLoadHistory();
+                if(app.Plan!=null)ShowToast(T($"已打开备份盘（仅恢复模式）：{app.Plan.Target}",$"Opened backup drive (restore-only): {app.Plan.Target}"));
                 return;
             }
             path.Clear();historyPage=0;LoadHistory();

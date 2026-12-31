@@ -257,7 +257,13 @@
       </Grid>
      </DataTemplate></ListBox.ItemTemplate>
     </ListBox>
-    <TextBlock x:Name="Empty" IsHitTestVisible="False" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource FgMuted}" Margin="16"/>
+    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="20">
+     <TextBlock x:Name="Empty" IsHitTestVisible="False" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource FgMuted}" MaxWidth="460"/>
+     <StackPanel x:Name="EmptyActions" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,0" Visibility="Collapsed">
+      <Button x:Name="EmptySetupButton" Click="SettingsClick" Content="配置新备份" Background="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentFg}" Padding="16,8"/>
+      <Button x:Name="EmptyRestoreButton" Click="RestoreFromDriveClick" Content="从备份盘恢复…" Margin="10,0,0,0" Padding="16,8"/>
+     </StackPanel>
+    </StackPanel>
    </Grid>
   </DockPanel>
  </Border>

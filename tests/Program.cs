@@ -861,4 +861,39 @@ Check(IsBlockedPreviewExtension("run.exe")&&IsBlockedPreviewExtension("script.ps
     L10n.SetLanguage(L10n.English);
     Check(juncIssues[0].KindDisplay=="Unsupported link folder","英文模式下联接目录异常类型自动翻译");
     L10n.SetLanguage(L10n.Chinese);
+
+    // Restore-only mode: OpenExisting opens a backup repository without local settings or source folders.
+    Reject(()=>OpenExisting(Dir("NotARepo")),"非备份仓库目录无法以恢复模式打开");
+    var crashSrc=Dir("CrashSource");
+    var crashFile=Path.Combine(crashSrc,"important.txt");
+    File.WriteAllText(crashFile,"precious-v1");
+    var crashRepo=Dir("CrashRepo");
+    var crashPlan=Configure(crashRepo,[crashSrc],60,20,true);
+    var crashSnap=Job().Backup(crashPlan);
+    Directory.Delete(crashSrc,true);
+    var fakeCopiedRepo=Dir("FakeCopiedRepo");
+    File.Copy(Path.Combine(crashRepo,"repository.json"),Path.Combine(fakeCopiedRepo,"repository.json"));
+    Reject(()=>OpenExisting(fakeCopiedRepo),"手工复制导致目录身份不匹配的仓库被拒绝打开");
+    var restorePlan=OpenExisting(crashRepo);
+    Check(restorePlan.Sources.Length==0&&restorePlan.Minutes==0&&!restorePlan.Login&&restorePlan.Target==crashRepo,
+          "恢复模式无需来源即可挂载已有备份盘且默认仅手动不自启");
+    Reject(()=>Job().Backup(restorePlan),"恢复模式下禁止直接触发备份写入");
+    var restoreSources=HistorySources(restorePlan,default);
+    var restoreSnaps=HistoryPage(restorePlan,restoreSources.Single(),true,0,10,default);
+    var restoreEntry=ListFolder(restorePlan,restoreSnaps.Single(),["CrashSource"],default,0,10).Single();
+    var restoreHits=SearchHistory(restorePlan,"important.txt",true,0,10,default);
+    var restoreOut=Dir("CrashRestored");
+    Check(restoreSources.Length==1&&restoreSources[0].Alias=="CrashSource"&&
+          restoreSnaps.Length==1&&restoreSnaps[0].Id==crashSnap.Id&&
+          restoreHits.Length==1&&restoreHits[0].Item.Name=="important.txt"&&
+          Job().Export(restorePlan,restoreSnaps[0],["CrashSource"],[restoreEntry],restoreOut)==(1,0)&&
+          File.ReadAllText(Path.Combine(restoreOut,"important.txt"))=="precious-v1",
+          "原来源目录消失后，恢复模式仍可列出历史来源、搜索并完整取回文件");
+    Directory.Delete(Path.Combine(crashRepo,"database"),true);
+    var rebuiltRestoreSources=HistorySources(restorePlan,default);
+    var restoreOut2=Dir("CrashRestoredAfterRebuild");
+    Check(rebuiltRestoreSources.Length==1&&
+          Job().Export(restorePlan,crashSnap,["CrashSource"],[restoreEntry],restoreOut2)==(1,0)&&
+          File.ReadAllText(Path.Combine(restoreOut2,"important.txt"))=="precious-v1",
+          "恢复模式下即使索引目录缺失也能自动重建并取回历史文件");
 }

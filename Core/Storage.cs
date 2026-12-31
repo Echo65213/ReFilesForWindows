@@ -357,6 +357,17 @@ public static partial class Storage
         }
         return plan;
     }
+    public static Plan OpenExisting(string target)
+    {
+        var t=CheckDir(target);
+        if(new DriveInfo(t[..3]).DriveFormat!="NTFS")throw new IOException(L10n.T("请选择 NTFS 备份盘","Please choose an NTFS backup drive"));
+        if(Overlap(t,Home))throw new IOException(L10n.T("不能使用程序配置目录","Cannot use the application settings directory"));
+        var marker=Path.Combine(t,"repository.json");
+        if(!File.Exists(marker))throw new IOException(L10n.T("该文件夹不是 ReFilesForWindows 备份仓库（未找到 repository.json）","This folder is not a ReFilesForWindows repository (repository.json not found)"));
+        var plan=new Plan(t,DirId(t),[],Minutes:0,Hour:20,Login:false);
+        CheckRepo(plan);
+        return plan;
+    }
     public static void CheckRepo(Plan p)
     {
         if(DirId(CheckDir(p.Target))!=p.Identity||Read<string>(Path.Combine(p.Target,"repository.json"))!=p.Identity)

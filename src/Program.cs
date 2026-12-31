@@ -24,6 +24,7 @@ sealed partial class Program : Application
     [DllImport("kernel32.dll")]
     static extern bool SetProcessWorkingSetSize(IntPtr proc,IntPtr min,IntPtr max);
     public Plan? Plan;
+    public bool IsRestoreOnly=>Plan is {Sources.Length:0};
     public volatile bool Paused;
     public bool Busy=>cancel!=null;
     public string? ActiveTask {get;private set;}
@@ -88,6 +89,7 @@ sealed partial class Program : Application
         get{
             if(Plan==null&&!string.IsNullOrEmpty(configError))return T("配置未加载：","Failed to load settings: ")+configError;
             if(Plan==null)return T("请先在设置中添加来源和备份位置","Open Settings to add source folders and a backup location");
+            if(IsRestoreOnly)return T("仅恢复模式 · 可浏览和取回历史文件，在设置中添加来源后可继续备份","Restore-only mode · Browse and recover files; add sources in Settings to resume backups");
             if(Paused)return T("自动备份已暂停","Automatic backup paused");
             return Plan.Minutes switch{
                 0=>T("当前为手动备份模式","Manual backup mode"),
@@ -120,7 +122,7 @@ sealed partial class Program : Application
         });
         menu.Opening+=(_,_)=>{
             openItem.Text=T("打开 ReFilesForWindows","Open ReFilesForWindows");
-            backupItem.Enabled=!Busy&&!Paused&&Plan!=null;
+            backupItem.Enabled=!Busy&&!Paused&&Plan!=null&&!IsRestoreOnly;
             backupItem.Text=Busy?T($"正在执行{ActiveTask??"任务"}…",$"Running {ActiveTask??"task"}…"):T("立即备份","Back Up Now");
             logsItem.Text=T("异常日志","Logs & Issues");
             pauseItem.Text=Paused?T("继续任务","Resume"):T("暂停任务","Pause");
@@ -140,14 +142,14 @@ sealed partial class Program : Application
             Paused=File.Exists(PauseFile);
             if(File.Exists(Settings)){
                 Plan=Read<Plan>(Settings);
-                if(Plan.QuotaBytes<0||Plan.Sources.Length==0||Plan.Minutes is not (0 or 15 or 30 or 60 or 1440)||Plan.Hour is <0 or >23)
+                if(Plan.Sources==null||Plan.QuotaBytes<0||Plan.Minutes is not (0 or 15 or 30 or 60 or 1440)||Plan.Hour is <0 or >23)
                     throw new IOException(T("配置格式不正确","Invalid settings format"));
-                if(enableVss&&ShadowSet.IsElevated&&!Plan.UseVss){
+                if(enableVss&&ShadowSet.IsElevated&&!Plan.UseVss&&!IsRestoreOnly){
                     Plan=Plan with {UseVss=true};
                     Save(Settings,Plan);
                     PendingNotice=T("已以管理员身份启用卷影快照（VSS）","Windows Volume Shadow Copy (VSS) enabled with Administrator privileges");
                 }
-                if(Plan.Login)TrySyncStartup(true,Plan.UseVss);
+                if(Plan.Login&&!IsRestoreOnly)TrySyncStartup(true,Plan.UseVss);
                 Schedule();
             }else if(enableVss&&ShadowSet.IsElevated){
                 PendingNotice=T("已以管理员身份运行，前往「设置」即可默认启用卷影快照（VSS）","Running as Administrator; VSS will be pre-enabled when you open Settings");
@@ -318,6 +320,7 @@ sealed partial class Program : Application
     public string IdleMode=>Paused
         ?T("已暂停","Paused")
         :Plan==null?T("未配置","Not configured")
+        :IsRestoreOnly?T("仅恢复","Restore only")
         :Plan.Minutes==0?T("手动备份","Manual only")
         :T("下次备份 ","Next backup ")+due.ToString("MM/dd HH:mm");
     public string Mode=>Paused
@@ -328,7 +331,7 @@ sealed partial class Program : Application
     {
         if(e.Mode!=PowerModes.Resume)return;
         Dispatcher.InvokeAsync(()=>{
-            if(exiting||Plan==null||Plan.Minutes==0||Paused||Busy)return;
+            if(exiting||Plan==null||IsRestoreOnly||Plan.Minutes==0||Paused||Busy)return;
             var now=DateTime.Now;
             alarm.Stop();
             if(due!=default&&now>=due){
@@ -347,7 +350,7 @@ sealed partial class Program : Application
     void Schedule(bool preserve=false)
     {
         alarm.Stop();
-        if(Plan==null||Plan.Minutes==0||Paused||Busy)return;
+        if(Plan==null||IsRestoreOnly||Plan.Minutes==0||Paused||Busy)return;
         var now=DateTime.Now;
         if(preserve&&due>now){alarm.Interval=due-now;alarm.Start();return;}
         due=Plan.Minutes==1440?now.Date.AddHours(Plan.Hour):now.AddMinutes(Plan.Minutes);
@@ -421,7 +424,10 @@ sealed partial class Program : Application
                     T("任务已暂停","Paused"),MessageBoxButton.OK,MessageBoxImage.Information);
             return;
         }
-        if(Plan==null){ShowWindow();window?.Edit();return;}
+        if(Plan==null||IsRestoreOnly){
+            if(scheduled)return;
+            ShowWindow();window?.Edit();return;
+        }
         var plan=Plan;
         Snapshot? produced=null;
         var runStart=DateTime.UtcNow;

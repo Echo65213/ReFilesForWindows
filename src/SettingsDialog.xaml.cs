@@ -17,8 +17,9 @@ partial class SettingsDialog : Window
     static readonly int[] intervals=[0,15,30,60,1440];
     static readonly string[] langCodes=[L10n.Auto,L10n.Chinese,L10n.English];
     string[] currentExcludes;
-    bool syncingLang;
+    bool syncingLang,openingRestore;
     public string? MigrationTarget {get;private set;}
+    public bool RestoredFromDrive {get;private set;}
 
     internal SettingsDialog(Program owner)
     {
@@ -33,15 +34,18 @@ partial class SettingsDialog : Window
         if(p!=null){
             Quota.Text=(p.QuotaBytes/1073741824m).ToString("0.########");
             Target.Text=p.Target;
-            Target.IsReadOnly=true;
             currentExcludes=p.Excludes!=null?p.Excludes.ToArray():Storage.DefaultExcludes.ToArray();
             foreach(var s in p.Sources)Paths.Items.Add(s.Path);
-            BrowseButton.Visibility=Visibility.Collapsed;
-            MigrateButton.Visibility=Visibility.Visible;
+            bool restoreOnly=p.Sources.Length==0;
+            Target.IsReadOnly=!restoreOnly;
+            BrowseButton.Visibility=restoreOnly?Visibility.Visible:Visibility.Collapsed;
+            MigrateButton.Visibility=restoreOnly?Visibility.Collapsed:Visibility.Visible;
+            RestoreButton.Visibility=restoreOnly?Visibility.Visible:Visibility.Collapsed;
         }else{
             currentExcludes=Storage.DefaultExcludes.ToArray();
             BrowseButton.Visibility=Visibility.Visible;
             MigrateButton.Visibility=Visibility.Collapsed;
+            RestoreButton.Visibility=Visibility.Visible;
         }
         ApplyLanguage(p?.Speed??0,Array.IndexOf(intervals,p?.Minutes??60));
         UpdateSourceState();
@@ -60,6 +64,8 @@ partial class SettingsDialog : Window
             Title=T("备份设置","Backup Settings");
             VersionText.Text=T($"版本 {appVersion}",$"Version {appVersion}");
             ProjectLinkText.Text=T("GitHub 项目主页 ↗","GitHub Project Page ↗");
+            RestoreButton.Content=T("从备份盘恢复…","Restore from Backup Drive…");
+            RestoreButton.ToolTip=T("直接打开已有备份盘浏览和取回历史文件（无需添加备份来源）","Open an existing backup drive to browse and recover files without adding source folders");
             CancelButton.Content=T("取消","Cancel");
             SaveButton.Content=T("保存设置","Save Settings");
             SourcesHeading.Text=T("备份来源","Source Folders");
@@ -269,6 +275,30 @@ partial class SettingsDialog : Window
             MessageBox.Show(this,
                 T($"无法打开默认浏览器，请手动访问：\n{e.Uri}",$"Unable to open the default browser. Please visit manually:\n{e.Uri}"),
                 T("GitHub 项目主页","GitHub Project Page"),MessageBoxButton.OK,MessageBoxImage.Warning);
+        }
+    }
+    async void RestoreFromDriveClick(object sender,RoutedEventArgs e)
+    {
+        if(app.Busy||openingRestore)return;
+        var dialog=new OpenFolderDialog{Title=T("选择已有的 ReFilesForWindows 备份文件夹","Select an existing ReFilesForWindows backup folder")};
+        var currentTarget=Target.Text.Trim();
+        if(!string.IsNullOrEmpty(currentTarget)&&System.IO.Directory.Exists(currentTarget))
+            dialog.InitialDirectory=currentTarget;
+        if(dialog.ShowDialog(this)!=true)return;
+        var folder=dialog.FolderName;
+        openingRestore=true;
+        RestoreButton.IsEnabled=SaveButton.IsEnabled=false;
+        try{
+            var plan=await System.Threading.Tasks.Task.Run(()=>Storage.OpenExisting(folder));
+            if(!IsLoaded)return;
+            app.Apply(plan);
+            RestoredFromDrive=true;
+            DialogResult=true;
+        }catch(Exception ex){
+            if(IsLoaded)MessageBox.Show(this,ex.Message,T("无法打开备份盘","Cannot Open Backup Drive"),MessageBoxButton.OK,MessageBoxImage.Warning);
+        }finally{
+            openingRestore=false;
+            if(IsLoaded)RestoreButton.IsEnabled=SaveButton.IsEnabled=true;
         }
     }
     void SaveClick(object sender,RoutedEventArgs e)
