@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <strong>1.0.1</strong> · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · Native Windows SQLite (Zero NuGet deps) · <a href="LICENSE">MIT</a>
+  <strong>1.0.2</strong> · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · Native Windows SQLite (Zero NuGet deps) · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -46,7 +46,8 @@
 | --- | --- |
 | **Multi-folder unified backup** | Protect multiple local NTFS source folders in one dedicated repository on another drive. Browse every snapshot with its exact folder hierarchy, including empty folders and NTFS alternate data streams. |
 | **Quiet tray scheduling** | Runs unobtrusively in the system tray (automatically releasing UI allocations and trimming idle working set when closed to tray) on a 15-min, 30-min, hourly, daily, or manual schedule—never conflicting with manual runs. |
-| **Per-source smart timeline** | Selecting a folder on the left filters the timeline to that source; **Changes only** (on by default) jumps straight to snapshots where that specific folder changed. Removed sources move to the bottom with a **Stopped** badge and can be hidden. |
+| **Per-source smart timeline** | Selecting a folder on the left filters the timeline to that source; **Changes only** (on by default) jumps straight to snapshots where that specific folder changed. Removed sources with retained history are marked **Stopped** and can be hidden. |
+| **Drag to reorder folders** | Drag a sidebar folder to the blue line and release to save the order locally. Move near the edges to scroll or press Esc to cancel. Your backup schedule and source list stay unchanged. |
 | **Direct preview & safe restore** | Single-click to highlight, checkboxes for independent multi-select, and double-click (or `Enter`) to open a verified **read-only temporary copy** in Windows' default app. Restores always copy to a separate folder without touching live files. |
 | **Global cross-snapshot search** | Search by filename across all sources and retained snapshots (Unicode case-insensitive, source filter, exact filename toggle), merging consecutive identical versions—with non-closing **Open** preview and **Show in Timeline** jump. |
 | **Fast incremental + verified cache** | Copies full files on first run and reuses unchanged files afterward. SQLite's NTFS-change-keyed `verified` cache accelerates routine runs across all file sizes while staggering SHA-256 spot rechecks over 7–28 days against silent bit rot. |
@@ -70,8 +71,8 @@
 
 Requires **Windows 10 (1809 or later) or Windows 11 x64** and local NTFS volumes. GitHub Releases ship two self-contained executables that bundle the .NET 10 runtime—no separate runtime install needed:
 
-- **Standard Installer (Recommended)**: `ReFilesForWindows-1.0.1-Setup-win-x64.exe` (local build: `ReFilesForWindows-1.0.1-安装版.exe`)
-- **Portable Single-File Edition**: `ReFilesForWindows-1.0.1-Portable-win-x64.exe` (local build: `ReFilesForWindows-1.0.1-免安装版.exe`)
+- **Standard Installer (Recommended)**: `ReFilesForWindows-1.0.2-Setup-win-x64.exe` (local build: `ReFilesForWindows-1.0.2-安装版.exe`)
+- **Portable Single-File Edition**: `ReFilesForWindows-1.0.2-Portable-win-x64.exe` (local build: `ReFilesForWindows-1.0.2-免安装版.exe`)
 
 1. **Add source folders.** Open **Settings**, click **＋ Add Folders** in the left **Source Folders** panel, and pick one or more non-overlapping local NTFS directories (e.g., `D:\Documents`, `D:\Photos`). Removing a source stops future backups while retaining all earlier snapshots.
 2. **Choose destination & schedule.** On the right panel, select a dedicated empty NTFS folder on another physical drive (e.g., `E:\ReFiles`), and configure frequency, speed mode, optional quota, exclusions, language/theme, and optional VSS.
@@ -215,7 +216,7 @@ dotnet tests/bin/Release/net10.0-windows/Tests.dll
 | --- | --- |
 | `Core/` | Backup engine (`Engine.cs`, `LargeFiles.cs`, `NamedStreams.cs`, `Preview.cs`, `ShadowSet.cs`, `Migration.cs`), SQLite catalog & search (`DirectoryIndex.cs`, `HistorySearch.cs`, `Retention.cs`), NTFS identity/exclusions/locking (`Storage.cs`, `TemporaryTree.cs`), and localization (`Localization.cs`) |
 | `src/` | WPF main window (`MainWindow`), tray & scheduler (`Program.cs`), settings & exclusion editor (`SettingsDialog`, `ExcludesDialog`), global search (`SearchDialog`), logs (`LogWindow`), built-in help (`HelpWindow`), shared theme & pixel scrolling (`ThemeManager.cs`, `ThemeResources.xaml`, `SmoothScroll.cs`) |
-| `tests/` & `bench/` | Isolated temp-directory regression suite (153 automated checks) and large-file benchmark harness |
+| `tests/` & `bench/` | Isolated temp-directory regression suite and large-file benchmark harness |
 | `installer/` | Bilingual (EN / ZH-CN) Inno Setup 6 installer script |
 
 ## Documentation

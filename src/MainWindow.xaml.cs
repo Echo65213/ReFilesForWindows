@@ -39,7 +39,8 @@ partial class MainWindow : Window
         public string Alias=>Source.Alias;
         public string Path=>Source.Path;
         public string StoppedBadge=>T("已停备","Stopped");
-        public string Tip=>Stopped
+        public string Tip=>Description+T("\n拖动调整顺序","\nDrag to reorder");
+        string Description=>Stopped
             ?T($"{Source.Path}\n（已从当前计划移出，仅保留此前已备份的历史时间点）",$"{Source.Path}\n(Removed from current plan; earlier historical snapshots are kept)")
             :Source.Path;
     }
@@ -74,7 +75,21 @@ partial class MainWindow : Window
         ApplyLanguage();
         toastTimer.Tick+=(_,_)=>{toastTimer.Stop();ToastBanner.Visibility=Visibility.Collapsed;UpdateVssBanner();};
         progressDelayTimer.Tick+=(_,_)=>{progressDelayTimer.Stop();if(app.Busy){busyVisuals=true;Refresh();}};
+        Sources.LostMouseCapture+=(_,_)=>{if(pressedSource!=null)EndSourceDrag();};
+        Deactivated+=(_,_)=>EndSourceDrag();
+        sourceScroll.Tick+=(_,_)=>{
+            var point=Mouse.GetPosition(Sources);
+            if(SourceSlot(point)<0||SmoothScroll.ResolveScrollViewer(Sources) is not ScrollViewer viewer)return;
+            if(point.Y<24)viewer.ScrollToVerticalOffset(viewer.VerticalOffset-14);
+            else if(point.Y>Sources.ActualHeight-24)viewer.ScrollToVerticalOffset(viewer.VerticalOffset+14);
+        };
         Loaded+=(_,_)=>{
+            try{
+                if(File.Exists(SourceOrderFile))sourceOrder=Read<string[]>(SourceOrderFile);
+            }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException){
+                MessageBox.Show(this,T("无法读取文件夹顺序：","Could not read folder order: ")+ex.Message,
+                    "ReFilesForWindows",MessageBoxButton.OK,MessageBoxImage.Warning);
+            }
             app.Changed+=Refresh;L10n.LanguageChanged+=OnLanguageChanged;ThemeManager.ThemeChanged+=Refresh;
             LoadHistory();
             if(!string.IsNullOrEmpty(app.PendingNotice)){
@@ -84,7 +99,7 @@ partial class MainWindow : Window
             }
         };
         Closed+=(_,_)=>{
-            toastTimer.Stop();progressDelayTimer.Stop();request++;StopQuery();
+            EndSourceDrag();toastTimer.Stop();progressDelayTimer.Stop();request++;StopQuery();
             app.Changed-=Refresh;L10n.LanguageChanged-=OnLanguageChanged;ThemeManager.ThemeChanged-=Refresh;
             Files.ItemsSource=null;Timeline.ItemsSource=null;Sources.ItemsSource=null;
             rows=[];roots=[];currentSources=[];visibleSources=[];snapshot=null;activeSource=null;
@@ -385,7 +400,7 @@ partial class MainWindow : Window
                 var freeVal=new DriveInfo(p.Target[..3]).AvailableFreeSpace/1073741824d;
                 var usedVal=UsedBytes(p);
                 var quotaVal=p.QuotaBytes/1073741824d;
-                // Keep all active plan sources first, followed by historical stopped sources.
+                // Default order before applying the local sidebar preference.
                 var list=new List<SourceItem>(p.Sources.Select(s=>new SourceItem(s,false)));
                 foreach(var src in sources){
                     if(!list.Any(existing=>SameSource(existing.Source,src)))
@@ -407,8 +422,128 @@ partial class MainWindow : Window
             if(seq==request)loading=false;
         }
     }
+    static readonly string SourceOrderFile=System.IO.Path.Combine(Home,"source-order-v1.json");
+    string[] sourceOrder=[];
+    SourceItem? pressedSource;
+    Point sourcePress;
+    readonly System.Windows.Threading.DispatcherTimer sourceScroll=new(){Interval=TimeSpan.FromMilliseconds(40)};
+
+    void SourceDown(object sender,MouseButtonEventArgs e)
+    {
+        if(loading||visibleSources.Length<2||FindListBoxItem(e.OriginalSource as DependencyObject)?.DataContext is not SourceItem item)return;
+        // Defer selection until release so dragging another row leaves the open folder intact.
+        if(!Sources.CaptureMouse())return;
+        e.Handled=true;
+        pressedSource=item;
+        sourcePress=e.GetPosition(Sources);
+    }
+
+    void SourceMove(object sender,MouseEventArgs e)
+    {
+        if(pressedSource==null)return;
+        e.Handled=true;
+        if(e.LeftButton!=MouseButtonState.Pressed){EndSourceDrag();return;}
+        var point=e.GetPosition(Sources);
+        if(!sourceScroll.IsEnabled){
+            if(Math.Abs(point.Y-sourcePress.Y)<SystemParameters.MinimumVerticalDragDistance&&
+               Math.Abs(point.X-sourcePress.X)<SystemParameters.MinimumHorizontalDragDistance)return;
+            sourceScroll.Start();
+        }
+        SourceSlot(point);
+    }
+
+    int SourceSlot(Point point)
+    {
+        if(!new Rect(Sources.RenderSize).Contains(point)){
+            SourceMarker.Visibility=Visibility.Collapsed;
+            Sources.Cursor=Cursors.No;
+            return -1;
+        }
+        Sources.Cursor=Cursors.SizeNS;
+        // Rows use pixel scrolling. Compare their actual midpoints in viewport coordinates.
+        int slot=0,limit=visibleSources.Length;
+        double y=0;
+        while(slot<limit){
+            int mid=(slot+limit)/2;
+            if(Sources.ItemContainerGenerator.ContainerFromIndex(mid) is not ListBoxItem row){
+                SourceMarker.Visibility=Visibility.Collapsed;
+                return -1;
+            }
+            y=row.TranslatePoint(new Point(),Sources).Y;
+            if(point.Y<y+row.ActualHeight/2)limit=mid;
+            else {slot=mid+1;y+=row.ActualHeight;}
+        }
+        SourceMarker.Margin=new Thickness(0,Math.Clamp(y-1,0,Math.Max(0,Sources.ActualHeight-2)),0,0);
+        SourceMarker.Visibility=Visibility.Visible;
+        return slot;
+    }
+
+    void EndSourceDrag()
+    {
+        pressedSource=null;
+        sourceScroll.Stop();
+        SourceMarker.Visibility=Visibility.Collapsed;
+        Sources.Cursor=null;
+        if(Sources.IsMouseCaptured)Sources.ReleaseMouseCapture();
+    }
+
+    void SourceUp(object sender,MouseButtonEventArgs e)
+    {
+        if(pressedSource is not SourceItem item)return;
+        e.Handled=true;
+        var point=e.GetPosition(Sources);
+        bool dragged=sourceScroll.IsEnabled;
+        int slot=dragged?SourceSlot(point):-1;
+        EndSourceDrag();
+        if(!dragged){
+            var row=FindListBoxItem(Sources.InputHitTest(point) as DependencyObject);
+            if(row?.DataContext is SourceItem clicked&&clicked==item){
+                Sources.SelectedItem=item;
+                row.Focus();
+            }
+            return;
+        }
+        MoveSource(item,slot);
+    }
+
+    void MoveSource(SourceItem item,int slot)
+    {
+        int from=Array.IndexOf(visibleSources,item);
+        if(slot<0||from<0)return;
+        if(slot>from)slot--;
+        if(slot==from)return;
+        var ordered=visibleSources.ToList();
+        ordered.RemoveAt(from);
+        ordered.Insert(slot,item);
+        // Keep hidden stopped sources in their slots and leave Plan.Sources untouched.
+        int next=0;
+        bool hidden=visibleSources.Length!=currentSources.Length;
+        var ids=currentSources.Select(s=>s.Stopped&&hidden
+            ?s.Source.Identity:ordered[next++].Source.Identity).ToArray();
+        try{
+            Directory.CreateDirectory(Home);
+            Save(SourceOrderFile,ids);
+        }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
+            MessageBox.Show(this,T("无法保存文件夹顺序：","Could not save folder order: ")+ex.Message,
+                "ReFilesForWindows",MessageBoxButton.OK,MessageBoxImage.Warning);
+            return;
+        }
+        sourceOrder=ids;
+        loading=true;
+        try{RebuildSourceUi(activeSource);}
+        finally{loading=false;}
+        Sources.ScrollIntoView(item);
+    }
+
     void RebuildSourceUi(SourceItem? preferred)
     {
+        EndSourceDrag();
+        if(sourceOrder.Length>0){
+            var rank=new Dictionary<string,int>(StringComparer.Ordinal);
+            for(int i=0;i<sourceOrder.Length;i++)
+                if(!string.IsNullOrEmpty(sourceOrder[i]))rank.TryAdd(sourceOrder[i],i);
+            currentSources=currentSources.OrderBy(s=>rank.GetValueOrDefault(s.Source.Identity,int.MaxValue)).ToArray();
+        }
         int stoppedCount=currentSources.Count(x=>x.Stopped);
         HideStopped.Visibility=stoppedCount>0?Visibility.Visible:Visibility.Collapsed;
         HideStopped.Content=T($"隐藏已停备 ({stoppedCount})",$"Hide stopped ({stoppedCount})");
@@ -787,6 +922,7 @@ partial class MainWindow : Window
     }
     void WindowKeyDown(object sender,KeyEventArgs e)
     {
+        if(pressedSource!=null&&e.Key==Key.Escape){EndSourceDrag();e.Handled=true;return;}
         if(e.Key==Key.F1){e.Handled=true;if(!e.IsRepeat)ShowHelp();return;}
         if(e.Key==Key.F5&&Keyboard.Modifiers==ModifierKeys.None){
             e.Handled=true;

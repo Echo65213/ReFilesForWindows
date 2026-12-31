@@ -39,7 +39,7 @@ public static class SmoothScroll
         return null;
     }
 
-    static ScrollViewer? ResolveScrollViewer(DependencyObject d)
+    internal static ScrollViewer? ResolveScrollViewer(DependencyObject d)
     {
         if(d.GetValue(CachedViewerProperty) is WeakReference<ScrollViewer> weak&&weak.TryGetTarget(out var cached)&&cached.IsLoaded)
             return cached;

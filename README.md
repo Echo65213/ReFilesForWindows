@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <strong>1.0.1</strong> · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · 系统原生 SQLite（零第三方 NuGet） · <a href="LICENSE">MIT</a>
+  <strong>1.0.2</strong> · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · 系统原生 SQLite（零第三方 NuGet） · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -46,7 +46,8 @@
 | --- | --- |
 | **多目录统一保护** | 同时添加多个本地 NTFS 来源目录，统一备份到另一块磁盘的专用仓库；按每个时间点的完整目录树浏览，支持空目录与 NTFS 命名数据流。 |
 | **低干扰托盘定时备份** | 最小化到系统托盘安静运行（关闭主窗口自动释放窗口内存并收缩后台占用），支持每 15/30 分钟、每小时、每天指定整点或仅手动备份；定时与手动任务互斥防冲突。 |
-| **按来源精准时间轴** | 左侧选中备份文件夹后，右侧时间轴自动按该来源过滤；默认开启「仅看有变化」，精准跳过该目录无变动的轮次。已停备目录自动置底并支持一键隐藏。 |
+| **按来源精准时间轴** | 左侧选中备份文件夹后，右侧时间轴自动按该来源过滤；默认开启「仅看有变化」，精准跳过该目录无变动的轮次。有历史记录的已移除来源会标记「已停备」，可勾选「隐藏已停备」。 |
+| **拖动调整文件夹顺序** | 按住左侧文件夹拖到蓝线位置，松手后自动保存顺序。靠近上下边缘会滚动，按 Esc 取消。排序不改变备份计划。 |
 | **直接打开 & 安全取回** | 单击高亮、复选框独立多选、双击或按 `Enter` 用 Windows 默认应用打开经校验的**只读临时副本**；取回始终复制到独立目录，绝不覆盖原件或修改仓库对象。 |
 | **跨时间点全局搜索** | 在所有来源和已保留时间点中按文件名搜索（支持 Unicode 大小写不敏感、来源筛选、完整文件名匹配），自动合并连续相同版本，支持「打开」对比与一键「定位到时间轴」。 |
 | **高效增量与校验缓存** | 首次全量复制，后续未改动文件直接复用；全量文件（含小文件）支持基于 NTFS 变更记录的 SQLite 校验缓存，日常增量秒级完成，同时把 SHA-256 抽检分散在 7–28 天内防静默坏道。 |
@@ -70,8 +71,8 @@
 
 运行环境要求 **Windows 10（1809 及以上）或 Windows 11 x64** 和本地 NTFS 分区。发布页提供两份开箱即用安装包，**均内置 .NET 10 运行时**，无需额外安装任何依赖：
 
-- **双语标准安装版（推荐）**：`ReFilesForWindows-1.0.1-Setup-win-x64.exe`（本地打包名为 `ReFilesForWindows-1.0.1-安装版.exe`）
-- **免安装绿色单文件版**：`ReFilesForWindows-1.0.1-Portable-win-x64.exe`（本地打包名为 `ReFilesForWindows-1.0.1-免安装版.exe`）
+- **双语标准安装版（推荐）**：`ReFilesForWindows-1.0.2-Setup-win-x64.exe`（本地打包名为 `ReFilesForWindows-1.0.2-安装版.exe`）
+- **免安装绿色单文件版**：`ReFilesForWindows-1.0.2-Portable-win-x64.exe`（本地打包名为 `ReFilesForWindows-1.0.2-免安装版.exe`）
 
 1. **添加备份来源。** 打开「设置」，在左侧「备份来源」点击「＋ 添加文件夹」，选择一个或多个互不包含的本地 NTFS 目录（例如 `D:\工作文档`、`D:\摄影素材`）。移出来源只停止后续备份，保留历史记录。
 2. **选择目标位置与计划。** 在设置右侧选择另一块物理磁盘上的专用 NTFS 空目录（例如 `E:\ReFiles`），设置频率、性能模式、可选空间上限、排除规则、界面语言/外观主题及是否开启 VSS。
@@ -217,7 +218,7 @@ dotnet tests/bin/Release/net10.0-windows/Tests.dll
 | --- | --- |
 | `Core/` | 备份引擎（`Engine.cs`、`LargeFiles.cs`、`NamedStreams.cs`、`Preview.cs`、`ShadowSet.cs`、`Migration.cs`）、SQLite 目录索引与搜索（`DirectoryIndex.cs`、`HistorySearch.cs`、`Retention.cs`）、NTFS 路径/身份/排除/锁管理（`Storage.cs`、`TemporaryTree.cs`）与双语文案（`Localization.cs`） |
 | `src/` | WPF 主窗口（`MainWindow`）、托盘与调度（`Program.cs`）、设置与排除编辑器（`SettingsDialog`、`ExcludesDialog`）、全局搜索（`SearchDialog`）、异常日志（`LogWindow`）、内置帮助（`HelpWindow`）、统一主题与像素滚动（`ThemeManager.cs`、`ThemeResources.xaml`、`SmoothScroll.cs`） |
-| `tests/` & `bench/` | 隔离临时目录回归测试套件（153 项自动化用例）与大文件容量基准测试 |
+| `tests/` & `bench/` | 隔离临时目录回归测试套件与大文件容量基准测试 |
 | `installer/` | Inno Setup 6 中英双语安装与卸载脚本 |
 
 ## 更多文档
