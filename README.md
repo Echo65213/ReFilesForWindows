@@ -123,16 +123,16 @@ cd ReFilesForWindows
 # 1. 编译并打包免安装绿色单文件版（默认，内置 .NET 10 运行时，双击即用）
 ./build.ps1
 
-# 2. 同时生成中文标准安装版 ReFilesForWindows-Setup-0.3.0.exe（需先装 Inno Setup 6）
+# 2. 同时生成中文标准安装版（需先装 Inno Setup 6）
 winget install JRSoftware.InnoSetup
 ./build.ps1 -Test -Installer
 
 # 3. 直接运行免安装单文件 EXE
-./artifacts/ReFilesForWindows.exe
+./artifacts/ReFilesForWindows-0.3.0-免安装版.exe
 ```
 
-- **免安装绿色单文件版**：`artifacts/ReFilesForWindows.exe`（与 `artifacts/v0.3/ReFilesForWindows.exe` 相同），拷贝到任意 Windows 10 (1809+) / 11 x64 电脑双击即可运行，**无需安装 .NET 运行时**。升级覆盖免安装版前，请先在任务栏右下角托盘右键退出正在运行的旧程序。
-- **中文标准安装版**：`artifacts/ReFilesForWindows-Setup-0.3.0.exe`（及 `artifacts/ReFilesForWindows-Setup.exe`），普通用户无需安装 .NET 或 Inno Setup，双击安装包即可完成安装；支持自定义安装目录、桌面与开始菜单快捷方式、控制面板标准卸载、升级覆盖自动关闭旧进程，卸载时自动清理开机自启项并**保留用户的历史备份数据**。每次推送到 GitHub 后，GitHub Actions 也会自动跑完回归测试并生成上述两份安装包供直接下载。
+- **免安装绿色单文件版**：`artifacts/ReFilesForWindows-0.3.0-免安装版.exe`，拷贝到任意 Windows 10 (1809+) / 11 x64 电脑双击即可运行，**无需安装 .NET 运行时**。升级覆盖免安装版前，请先在任务栏右下角托盘右键退出正在运行的旧程序。
+- **中文标准安装版**：`artifacts/ReFilesForWindows-0.3.0-安装版.exe`，普通用户无需安装 .NET 或 Inno Setup，双击安装包即可完成安装；支持自定义安装目录、桌面与开始菜单快捷方式、控制面板标准卸载、升级覆盖自动关闭旧进程，卸载时自动清理开机自启项并**保留用户的历史备份数据**。每次推送到 GitHub 后，GitHub Actions 也会自动跑完回归测试并生成上述两份安装包供直接下载。
 - 如果本机已安装 `.NET 10 Desktop Runtime x64`、只想打约 1 MB 的轻量依赖版，可运行 `./build.ps1 -FrameworkDependent`。
 - SQLite 使用 Windows 自带的 `winsqlite3.dll`，项目无任何第三方 NuGet 依赖。
 

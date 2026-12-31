@@ -3,7 +3,7 @@
   #define AppVersion "0.3.0"
 #endif
 #ifndef StageDir
-  #define StageDir "..\artifacts\installer-stage"
+  #define StageDir "..\artifacts\.installer-stage"
 #endif
 #ifndef OutputDir
   #define OutputDir "..\artifacts"
@@ -22,7 +22,7 @@ DefaultGroupName=ReFilesForWindows
 DisableProgramGroupPage=yes
 LicenseFile=..\LICENSE
 OutputDir={#OutputDir}
-OutputBaseFilename=ReFilesForWindows-Setup-{#AppVersion}
+OutputBaseFilename=ReFilesForWindows-{#AppVersion}-安装版
 SetupIconFile=..\src\ReFilesForWindows.ico
 UninstallDisplayIcon={app}\ReFilesForWindows.exe
 UninstallDisplayName=ReFilesForWindows
