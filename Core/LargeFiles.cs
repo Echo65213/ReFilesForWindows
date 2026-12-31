@@ -1,0 +1,127 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using static TimeBackup.Storage;
+
+namespace TimeBackup;
+
+public sealed partial class Engine
+{
+    const long Block=64L<<20;
+    sealed record Checkpoint(string Source,string Data,long Size,long Position,string Digest);
+    readonly List<string> finished=[];
+    DriveInfo? drive;
+    long checkedAt=-5000,checkedBytes=-Block;
+
+    void Space(string target,long bytes)
+    {
+        if(bytes<Block && written-checkedBytes<Block && timer.ElapsedMilliseconds-checkedAt<5000)return;
+        drive??=new DriveInfo(target[..3]);
+        var reserve=Math.Clamp(drive.TotalSize/50,1L<<30,10L<<30);
+        if(drive.AvailableFreeSpace-bytes<reserve)throw new IOException("空间不足，已保留安全余量。请释放空间后重试");
+        checkedAt=timer.ElapsedMilliseconds;checkedBytes=written;
+    }
+
+    string CopySource(FileStream input,string dest,string identity,string target,StreamPart[] streams)
+    {
+        long length=input.Length;
+        if(length<Block){
+            Space(target,length);
+            var hash=Transfer(input,input.Name,dest);
+            BackupStreams(input.Name,dest,streams,target);
+            written+=length;
+            return hash;
+        }
+
+        // The cache is never part of the visible timeline. A checkpoint is durable only
+        // after the corresponding bytes are flushed. Rehash the prefix before reusing it.
+        var cache=CheckDir(Directory.CreateDirectory(Path.Combine(target,".resume")).FullName);
+        using var pin=Open(cache,true);
+        var key=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input.Name)));
+        var data=Path.Combine(cache,key+".data");
+        var meta=Path.Combine(cache,key+".json");
+        Checkpoint? state=File.Exists(meta)?Read<Checkpoint>(meta):null;
+        if(File.Exists(data)){
+            using var h=Open(data);
+            var stat=Stat(h);
+            if(state==null||stat.Id!=state.Data)throw new IOException("续传缓存身份异常："+data);
+            if(stat.Links>1||state.Source!=identity||state.Size!=length||Streams(data).Length>0){
+                h.Dispose();
+                TemporaryTree.Remove(data);
+                state=null;
+            }
+        }else state=null;
+
+        using var hashState=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var name=Path.GetFileName(input.Name);
+        string digest;
+        if(state!=null&&File.GetAttributes(data).HasFlag(FileAttributes.ReadOnly))
+            File.SetAttributes(data,FileAttributes.Normal);
+        using(var output=new FileStream(data,state==null?FileMode.CreateNew:FileMode.Open,FileAccess.ReadWrite,FileShare.None,1,FileOptions.SequentialScan)){
+            var fileId=Stat(output.SafeFileHandle);
+            if(fileId.Links!=1||state!=null&&fileId.Id!=state.Data)throw new IOException("缓存文件被替换");
+            var offset=state?.Position??0;
+            if(offset<0||offset>length||offset>output.Length)offset=0;
+            while(output.Position<offset){
+                int n=output.Read(buffer,0,(int)Math.Min(buffer.Length,offset-output.Position));
+                if(n==0)throw new EndOfStreamException();
+                hashState.AppendData(buffer,0,n);
+                Limit("校验断点 "+name,n,output.Position,offset);
+            }
+            if(offset>0&&Convert.ToHexString(hashState.GetCurrentHash())!=state!.Digest){
+                offset=0;
+                hashState.GetHashAndReset();
+            }
+            output.SetLength(offset);
+            output.Position=input.Position=offset;
+            ResumedBytes+=offset;
+            void Commit(){
+                output.Flush(true);
+                Save(meta,new Checkpoint(identity,fileId.Id,length,output.Position,Convert.ToHexString(hashState.GetCurrentHash())));
+            }
+            if(offset==0)Commit();
+            Space(target,length-offset);
+            long checkpoint=offset;
+            while(input.Position<length){
+                long time=Stopwatch.GetTimestamp();
+                int n=input.Read(buffer,0,(int)Math.Min(buffer.Length,length-input.Position));
+                if(n==0)throw new EndOfStreamException("备份期间源文件缩短："+name);
+                output.Write(buffer,0,n);
+                Measure(time);
+                hashState.AppendData(buffer,0,n);
+                written+=n;
+                if(input.Position-checkpoint>=Block||input.Position==length){
+                    Commit();
+                    checkpoint=input.Position;
+                    Space(target,0);
+                }
+                Limit(name,n,input.Position,length);
+            }
+            digest=Convert.ToHexString(hashState.GetHashAndReset());
+        }
+        BackupStreams(input.Name,data,streams,target);
+        File.SetLastWriteTimeUtc(data,File.GetLastWriteTimeUtc(input.SafeFileHandle));
+        File.SetAttributes(data,FileAttributes.ReadOnly);
+        Link(dest,data);
+        finished.Add(key);
+        cachePath=cache;
+        return digest;
+    }
+
+    string? cachePath;
+    void FinishCache()
+    {
+        if(cachePath==null)return;
+        try{
+            using var pin=Open(CheckDir(cachePath),true);
+            foreach(var key in finished){
+                TemporaryTree.Remove(Path.Combine(cachePath,key+".data"));
+                File.Delete(Path.Combine(cachePath,key+".json.bak"));
+                File.Delete(Path.Combine(cachePath,key+".json"));
+            }
+        }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
+            CacheWarning="快照已提交，续传缓存未完全清理："+ex.Message;
+        }
+    }
+    public string? CacheWarning {get;private set;}
+}

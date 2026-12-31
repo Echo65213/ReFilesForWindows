@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup>
+  <TargetFramework>net10.0-windows</TargetFramework>
+  <OutputType>WinExe</OutputType>
+  <AssemblyName>ReFilesForWindowns</AssemblyName>
+  <RootNamespace>TimeBackup</RootNamespace>
+  <Product>ReFilesForWindowns</Product>
+  <AssemblyTitle>ReFilesForWindowns</AssemblyTitle>
+  <UseWPF>true</UseWPF>
+  <UseWindowsForms>true</UseWindowsForms>
+  <ApplicationIcon>ReFilesForWindowns.ico</ApplicationIcon>
+  <ApplicationManifest>app.manifest</ApplicationManifest>
+  <Nullable>enable</Nullable>
+  <Version>0.3.0</Version>
+</PropertyGroup>
+<ItemGroup><ProjectReference Include="../Core/TimeBackup.Core.csproj"/></ItemGroup>
+<ItemGroup>
+  <Resource Include="ReFilesForWindowns.ico" />
+  <Resource Include="ReFilesForWindowns.png" />
+</ItemGroup>
+</Project>

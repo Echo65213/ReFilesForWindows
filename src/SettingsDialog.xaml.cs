@@ -1,0 +1,53 @@
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Win32;
+namespace TimeBackup;
+partial class SettingsDialog : Window
+{
+    readonly Program app;
+    static readonly int[] intervals=[0,15,30,60,1440];
+    internal SettingsDialog(Program owner)
+    {
+        app=owner;
+        InitializeComponent();
+        var p=owner.Plan;
+        Speed.ItemsSource=new[]{"智能 · 工作时 64，空闲时 160 MiB/s","轻量 · 最高 16 MiB/s","高速 · 最高 320 MiB/s，适合空闲时首备"};
+        Speed.SelectedIndex=p?.Speed??0;
+        Freq.ItemsSource=new[]{"仅手动","每 15 分钟","每 30 分钟","每小时","每天"};
+        Hour.ItemsSource=Enumerable.Range(0,24).Select(i=>$"{i:00}:00");
+        Hour.SelectedIndex=p?.Hour??20;
+        Freq.SelectedIndex=Array.IndexOf(intervals,p?.Minutes??60);
+        Login.IsChecked=p?.Login??false;
+        if(p==null)return;
+        Quota.Text=(p.QuotaBytes/1073741824m).ToString("0.########");
+        Target.Text=p.Target;
+        foreach(var s in p.Sources)Paths.Items.Add(s.Path);
+    }
+    void FrequencyChanged(object sender,SelectionChangedEventArgs e)=>Hour.Visibility=Freq.SelectedIndex==4?Visibility.Visible:Visibility.Hidden;
+    void Add(object sender,RoutedEventArgs e){
+        var dialog=new OpenFolderDialog{Multiselect=true,Title="选择一个或多个来源"};
+        if(dialog.ShowDialog(this)==true)foreach(var path in dialog.FolderNames)Paths.Items.Add(path);
+    }
+    void Remove(object sender,RoutedEventArgs e){if(Paths.SelectedIndex>=0)Paths.Items.RemoveAt(Paths.SelectedIndex);}
+    void Pick(object sender,RoutedEventArgs e){
+        var dialog=new OpenFolderDialog{Title="选择专用空目录，或已有的 ReFilesForWindowns 目录"};
+        if(dialog.ShowDialog(this)==true)Target.Text=dialog.FolderName;
+    }
+    void SaveClick(object sender,RoutedEventArgs e)
+    {
+        try{
+            if(app.Busy)throw new InvalidOperationException("请等待任务结束后再保存设置");
+            if(app.Plan!=null&&Target.Text!=app.Plan.Target&&MessageBox.Show(this,"切换备份位置？旧快照保留在原位置，不会迁移。","确认",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+            if(!decimal.TryParse(Quota.Text,System.Globalization.NumberStyles.AllowDecimalPoint,System.Globalization.CultureInfo.CurrentCulture,out var gib)||gib<0||gib>8388608||gib is >0 and <0.001m)
+                throw new InvalidOperationException("请输入 0 或 0.001 至 8388608 之间的 GiB 数值");
+            long quota=(long)(gib*1073741824m);
+            if(quota>0&&(quota!=app.Plan?.QuotaBytes||Target.Text!=app.Plan?.Target)&&
+                MessageBox.Show(this,$"上限为 {gib} GiB。下次备份成功后，超限时将永久删除最早的时间点和不再使用的文件。是否启用？","确认自动清理",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            var p=Storage.Configure(Target.Text.Trim(),Paths.Items.Cast<string>(),intervals[Freq.SelectedIndex],Hour.SelectedIndex,Login.IsChecked==true) with {Speed=Speed.SelectedIndex,QuotaBytes=quota};
+            app.Apply(p);
+            DialogResult=true;
+        }catch(Exception ex){MessageBox.Show(this,ex.Message,"无法保存设置");}
+    }
+}
