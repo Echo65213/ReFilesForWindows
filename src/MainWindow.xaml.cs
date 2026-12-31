@@ -329,13 +329,19 @@ partial class MainWindow : Window
         Older.IsEnabled=(historyPage+1)*HistorySize<matched.Length;
         Newer.IsEnabled=historyPage>0;
         loading=true;
+        Timeline.SelectedIndex=-1;
         Timeline.ItemsSource=pageItems;
         snapshot=null;roots=[];
+        Snapshot? chosen=pageItems.Length>0
+            ?(preferredSnapshotId!=null?pageItems.FirstOrDefault(s=>s.Id==preferredSnapshotId):null)??pageItems[0]
+            :null;
+        if(chosen!=null){
+            Timeline.SelectedItem=chosen;
+            Timeline.ScrollIntoView(chosen);
+        }
         loading=false;
-        if(pageItems.Length>0){
-            var pick=preferredSnapshotId!=null?pageItems.FirstOrDefault(s=>s.Id==preferredSnapshotId):null;
-            Timeline.SelectedItem=pick??pageItems[0];
-            Timeline.ScrollIntoView(Timeline.SelectedItem);
+        if(chosen!=null){
+            OpenSnapshot(chosen);
         }else{
             RenderSnapshotHeader();
             ShowEmpty(EmptyTimelineMessage());
@@ -349,9 +355,13 @@ partial class MainWindow : Window
         Next.IsEnabled=Prev.IsEnabled=false;entries=[];Files.ItemsSource=null;Empty.Text=text;Count.Text="";Refresh();
         RenderBreadcrumb();
     }
-    async void TimeChanged(object sender,SelectionChangedEventArgs e)
+    void TimeChanged(object sender,SelectionChangedEventArgs e)
     {
         if(loading||Timeline.SelectedItem is not Snapshot s)return;
+        OpenSnapshot(s);
+    }
+    async void OpenSnapshot(Snapshot s)
+    {
         int seq=++request;
         StopQuery();snapshot=s;roots=[];
         RenderSnapshotHeader();
