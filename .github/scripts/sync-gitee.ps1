@@ -65,7 +65,12 @@ if ($pushRefs.Count) {
 function Send-GiteeForm([string]$Uri, [hashtable]$Fields) {
     $Fields.access_token = $env:GITEE_TOKEN
     try {
-        Invoke-RestMethod -Method Post -Uri $Uri -Form $Fields -MaximumRedirection 0 -TimeoutSec 300
+        if ($Fields.file) {
+            Invoke-RestMethod -Method Post -Uri $Uri -Form $Fields -MaximumRedirection 0 -TimeoutSec 300
+        } else {
+            $json = $Fields | ConvertTo-Json -Compress
+            Invoke-RestMethod -Method Post -Uri $Uri -ContentType 'application/json; charset=utf-8' -Body $json -MaximumRedirection 0 -TimeoutSec 60
+        }
     } catch {
         throw "Gitee POST $Uri failed (HTTP $([int]$_.Exception.Response.StatusCode)). Check access and upload limits, then rerun."
     }
@@ -76,7 +81,7 @@ if (!$existing) {
         target_commitish = $commit
         name = $release.name
         body = $release.body
-        prerelease = 'false'
+        prerelease = $false
     }
 }
 if (!$existing.id -or $existing.tag_name -cne $Tag) { throw 'Gitee did not return the expected release.' }
