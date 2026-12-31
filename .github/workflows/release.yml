@@ -95,12 +95,3 @@ jobs:
             $sumAsset
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-  gitee:
-    needs: release
-    permissions:
-      contents: read
-    uses: ./.github/workflows/gitee.yml
-    with:
-      tag: ${{ github.ref_name }}
-    secrets:
-      GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
