@@ -1,6 +1,6 @@
 ﻿; ReFilesForWindows Inno Setup 6 Bilingual Installer Script (zh-CN / en-US)
 #ifndef AppVersion
-  #define AppVersion "1.0.2"
+  #define AppVersion "1.0.3"
 #endif
 #ifndef StageDir
   #define StageDir "..\artifacts\.installer-stage"

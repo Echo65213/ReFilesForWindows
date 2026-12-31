@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <strong>1.0.2</strong> · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · 系统原生 SQLite（零第三方 NuGet） · <a href="LICENSE">MIT</a>
+  <strong>1.0.3</strong> · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · 系统原生 SQLite（零第三方 NuGet） · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -71,8 +71,8 @@
 
 运行环境要求 **Windows 10（1809 及以上）或 Windows 11 x64** 和本地 NTFS 分区。发布页提供两份开箱即用安装包，**均内置 .NET 10 运行时**，无需额外安装任何依赖：
 
-- **双语标准安装版（推荐）**：`ReFilesForWindows-1.0.2-Setup-win-x64.exe`（本地打包名为 `ReFilesForWindows-1.0.2-安装版.exe`）
-- **免安装绿色单文件版**：`ReFilesForWindows-1.0.2-Portable-win-x64.exe`（本地打包名为 `ReFilesForWindows-1.0.2-免安装版.exe`）
+- **双语标准安装版（推荐）**：`ReFilesForWindows-1.0.3-Setup-win-x64.exe`（本地打包名为 `ReFilesForWindows-1.0.3-安装版.exe`）
+- **免安装绿色单文件版**：`ReFilesForWindows-1.0.3-Portable-win-x64.exe`（本地打包名为 `ReFilesForWindows-1.0.3-免安装版.exe`）
 
 1. **添加备份来源。** 打开「设置」，在左侧「备份来源」点击「＋ 添加文件夹」，选择一个或多个互不包含的本地 NTFS 目录（例如 `D:\工作文档`、`D:\摄影素材`）。移出来源只停止后续备份，保留历史记录。
 2. **选择目标位置与计划。** 在设置右侧选择另一块物理磁盘上的专用 NTFS 空目录（例如 `E:\ReFiles`），设置频率、性能模式、可选空间上限、排除规则、界面语言/外观主题及是否开启 VSS。

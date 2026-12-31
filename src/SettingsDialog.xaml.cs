@@ -13,6 +13,7 @@ namespace TimeBackup;
 partial class SettingsDialog : Window
 {
     readonly Program app;
+    static readonly string appVersion=typeof(SettingsDialog).Assembly.GetName().Version!.ToString(3);
     static readonly int[] intervals=[0,15,30,60,1440];
     static readonly string[] langCodes=[L10n.Auto,L10n.Chinese,L10n.English];
     string[] currentExcludes;
@@ -57,6 +58,7 @@ partial class SettingsDialog : Window
             int curSpeed=speedIndex??(Speed.SelectedIndex>=0?Speed.SelectedIndex:0);
             int curFreq=freqIndex??(Freq.SelectedIndex>=0?Freq.SelectedIndex:3);
             Title=T("备份设置","Backup Settings");
+            VersionText.Text=T($"版本 {appVersion}",$"Version {appVersion}");
             ProjectLinkText.Text=T("GitHub 项目主页 ↗","GitHub Project Page ↗");
             CancelButton.Content=T("取消","Cancel");
             SaveButton.Content=T("保存设置","Save Settings");

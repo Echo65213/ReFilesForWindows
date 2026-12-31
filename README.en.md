@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <strong>1.0.2</strong> · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · Native Windows SQLite (Zero NuGet deps) · <a href="LICENSE">MIT</a>
+  <strong>1.0.3</strong> · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · Native Windows SQLite (Zero NuGet deps) · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -71,8 +71,8 @@
 
 Requires **Windows 10 (1809 or later) or Windows 11 x64** and local NTFS volumes. GitHub Releases ship two self-contained executables that bundle the .NET 10 runtime—no separate runtime install needed:
 
-- **Standard Installer (Recommended)**: `ReFilesForWindows-1.0.2-Setup-win-x64.exe` (local build: `ReFilesForWindows-1.0.2-安装版.exe`)
-- **Portable Single-File Edition**: `ReFilesForWindows-1.0.2-Portable-win-x64.exe` (local build: `ReFilesForWindows-1.0.2-免安装版.exe`)
+- **Standard Installer (Recommended)**: `ReFilesForWindows-1.0.3-Setup-win-x64.exe` (local build: `ReFilesForWindows-1.0.3-安装版.exe`)
+- **Portable Single-File Edition**: `ReFilesForWindows-1.0.3-Portable-win-x64.exe` (local build: `ReFilesForWindows-1.0.3-免安装版.exe`)
 
 1. **Add source folders.** Open **Settings**, click **＋ Add Folders** in the left **Source Folders** panel, and pick one or more non-overlapping local NTFS directories (e.g., `D:\Documents`, `D:\Photos`). Removing a source stops future backups while retaining all earlier snapshots.
 2. **Choose destination & schedule.** On the right panel, select a dedicated empty NTFS folder on another physical drive (e.g., `E:\ReFiles`), and configure frequency, speed mode, optional quota, exclusions, language/theme, and optional VSS.

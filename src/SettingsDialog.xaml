@@ -35,10 +35,13 @@
 </Window.Resources>
 <DockPanel Margin="18,16,18,14">
  <Grid DockPanel.Dock="Bottom" Margin="2,14,2,0">
-  <TextBlock HorizontalAlignment="Left" VerticalAlignment="Center">
+  <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center" Orientation="Horizontal">
+   <TextBlock VerticalAlignment="Center">
    <Hyperlink x:Name="ProjectLink" Foreground="{DynamicResource AccentBrush}" NavigateUri="https://github.com/Echo65213/ReFilesForWindows"
               ToolTip="{Binding NavigateUri, RelativeSource={RelativeSource Self}}" RequestNavigate="OpenProject"><Run x:Name="ProjectLinkText" Text="GitHub 项目主页 ↗"/></Hyperlink>
-  </TextBlock>
+   </TextBlock>
+   <TextBlock x:Name="VersionText" Margin="16,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource FgMuted}" FontSize="12"/>
+  </StackPanel>
   <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
    <Button x:Name="CancelButton" Content="取消" IsCancel="True" Margin="0,0,8,0" Padding="16,7"/>
    <Button x:Name="SaveButton" Content="保存设置" Click="SaveClick" Background="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentFg}" Padding="18,7"/>
