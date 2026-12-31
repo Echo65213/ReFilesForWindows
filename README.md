@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <strong>1.0.3</strong> · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · 系统原生 SQLite（零第三方 NuGet） · <a href="LICENSE">MIT</a>
+  <strong>1.0.4</strong> · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · 系统原生 SQLite（零第三方 NuGet） · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -71,8 +71,10 @@
 
 运行环境要求 **Windows 10（1809 及以上）或 Windows 11 x64** 和本地 NTFS 分区。发布页提供两份开箱即用安装包，**均内置 .NET 10 运行时**，无需额外安装任何依赖：
 
-- **双语标准安装版（推荐）**：`ReFilesForWindows-1.0.3-Setup-win-x64.exe`（本地打包名为 `ReFilesForWindows-1.0.3-安装版.exe`）
-- **免安装绿色单文件版**：`ReFilesForWindows-1.0.3-Portable-win-x64.exe`（本地打包名为 `ReFilesForWindows-1.0.3-免安装版.exe`）
+- **双语标准安装版（推荐）**：`ReFilesForWindows-1.0.4-Setup-win-x64.exe`（本地打包名为 `ReFilesForWindows-1.0.4-安装版.exe`）
+- **免安装绿色单文件版**：`ReFilesForWindows-1.0.4-Portable-win-x64.exe`（本地打包名为 `ReFilesForWindows-1.0.4-免安装版.exe`）
+
+> **关于 Windows SmartScreen 蓝框提示**：本软件为个人开源免费项目，未购买商业代码签名证书。通过浏览器从 Release 下载的新版本首次运行时，Windows 可能弹出「Windows 已保护你的电脑」提示；请核对发布页的 `SHA256SUMS.txt` 后点击 **「更多信息」→「仍要运行」**（或右键安装包「属性 → 勾选解除锁定」），也可直接拉取源码用 `./build.ps1` 在本机自行编译。
 
 1. **添加备份来源。** 打开「设置」，在左侧「备份来源」点击「＋ 添加文件夹」，选择一个或多个互不包含的本地 NTFS 目录（例如 `D:\工作文档`、`D:\摄影素材`）。移出来源只停止后续备份，保留历史记录。
 2. **选择目标位置与计划。** 在设置右侧选择另一块物理磁盘上的专用 NTFS 空目录（例如 `E:\ReFiles`），设置频率、性能模式、可选空间上限、排除规则、界面语言/外观主题及是否开启 VSS。
@@ -187,6 +189,15 @@
 <summary><strong>4. 为什么备份盘需要本地 NTFS，不支持网络盘或云同步目录？</strong></summary>
 
 ReFilesForWindows 依赖 NTFS 文件唯一身份（`VolumeSerial + FileId + ChangeTime`）、硬链接断点提交、重解析点安全边界检查以及 NTFS 命名数据流（如 `Zone.Identifier`）来保证增量判断与历史对象防篡改可靠性，因此仅支持本地固定/可移动 NTFS 磁盘，不支持网络共享盘或 OneDrive/网盘占位目录。备份以明文存储，建议使用独立物理磁盘并结合系统权限或 BitLocker 加密保护。
+</details>
+
+<details>
+<summary><strong>5. 为什么首次运行下载的安装包时 Windows 会弹出“已保护你的电脑”蓝框？</strong></summary>
+
+这是 Windows Defender SmartScreen 的常规机制：浏览器下载的可执行文件会被标记来源（`Zone.Identifier`），而个人开源项目未购买商业 Authenticode 代码签名证书，新版本发布初期在微软云端尚未积累下载信誉，就会触发未知发布者提醒。你可以：
+1. 在 Release 页面核对 `SHA256SUMS.txt` 确认文件完整未被篡改；
+2. 点击蓝框中的 **「更多信息」→「仍要运行」**（或右键安装包选择「属性」，勾选底部的 **「解除锁定」** 后再运行）；
+3. 如介意预编译包，也可以随时克隆本仓库运行 `./build.ps1 -Installer` 在本机自行编译打包。
 </details>
 
 ## 从源码运行与打包

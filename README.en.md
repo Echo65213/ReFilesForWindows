@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <strong>1.0.3</strong> · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · Native Windows SQLite (Zero NuGet deps) · <a href="LICENSE">MIT</a>
+  <strong>1.0.4</strong> · Windows 10 (1809+) / 11 x64 · .NET 10 WPF · Native Windows SQLite (Zero NuGet deps) · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
@@ -71,8 +71,10 @@
 
 Requires **Windows 10 (1809 or later) or Windows 11 x64** and local NTFS volumes. GitHub Releases ship two self-contained executables that bundle the .NET 10 runtime—no separate runtime install needed:
 
-- **Standard Installer (Recommended)**: `ReFilesForWindows-1.0.3-Setup-win-x64.exe` (local build: `ReFilesForWindows-1.0.3-安装版.exe`)
-- **Portable Single-File Edition**: `ReFilesForWindows-1.0.3-Portable-win-x64.exe` (local build: `ReFilesForWindows-1.0.3-免安装版.exe`)
+- **Standard Installer (Recommended)**: `ReFilesForWindows-1.0.4-Setup-win-x64.exe` (local build: `ReFilesForWindows-1.0.4-安装版.exe`)
+- **Portable Single-File Edition**: `ReFilesForWindows-1.0.4-Portable-win-x64.exe` (local build: `ReFilesForWindows-1.0.4-免安装版.exe`)
+
+> **Windows SmartScreen Notice**: ReFilesForWindows is a free, open-source personal project without a commercial code-signing certificate. When launching a newly downloaded release from a browser, Windows SmartScreen may show a "Windows protected your PC" warning. Verify the file hash against `SHA256SUMS.txt` on the Releases page, then click **More info → Run anyway** (or right-click → **Properties** → check **Unblock**)—or build locally from source with `./build.ps1`.
 
 1. **Add source folders.** Open **Settings**, click **＋ Add Folders** in the left **Source Folders** panel, and pick one or more non-overlapping local NTFS directories (e.g., `D:\Documents`, `D:\Photos`). Removing a source stops future backups while retaining all earlier snapshots.
 2. **Choose destination & schedule.** On the right panel, select a dedicated empty NTFS folder on another physical drive (e.g., `E:\ReFiles`), and configure frequency, speed mode, optional quota, exclusions, language/theme, and optional VSS.
@@ -185,6 +187,15 @@ Exit the previous tray instance first. Upgrades from `0.7.0` / `0.8.0` carry ove
 <summary><strong>4. Why are local NTFS drives required (no network shares or cloud placeholders)?</strong></summary>
 
 ReFilesForWindows relies on NTFS file identity (`VolumeSerial + FileId + ChangeTime`), hard-link checkpoint commits, reparse-point safety boundaries, and NTFS alternate data streams (`Zone.Identifier`) for tamper-resistant incremental verification. Backups are stored unencrypted; protect your backup drive with OS permissions or BitLocker.
+</details>
+
+<details>
+<summary><strong>5. Why does Windows show a blue "Windows protected your PC" SmartScreen warning on downloaded installers?</strong></summary>
+
+Browsers attach a Mark-of-the-Web (`Zone.Identifier`) stream to downloaded executables. Because this personal open-source project does not purchase a commercial Authenticode code-signing certificate, newly published release hashes do not yet have SmartScreen reputation. You can:
+1. Verify the downloaded EXE against `SHA256SUMS.txt` on the GitHub Releases page;
+2. Click **More info → Run anyway** (or right-click the file → **Properties** → check **Unblock** before running);
+3. Or clone this repository and run `./build.ps1 -Installer` to compile your own local package from source.
 </details>
 
 ## Build & Package from Source
