@@ -17,6 +17,7 @@ partial class SettingsDialog : Window
     static readonly int[] intervals=[0,15,30,60,1440];
     static readonly string[] langCodes=[L10n.Auto,L10n.Chinese,L10n.English];
     string[] currentExcludes;
+    string[] currentExcludedFolders;
     bool syncingLang,openingRestore;
     public string? MigrationTarget {get;private set;}
     public bool RestoredFromDrive {get;private set;}
@@ -35,6 +36,7 @@ partial class SettingsDialog : Window
             Quota.Text=(p.QuotaBytes/1073741824m).ToString("0.########");
             Target.Text=p.Target;
             currentExcludes=p.Excludes!=null?p.Excludes.ToArray():Storage.DefaultExcludes.ToArray();
+            currentExcludedFolders=Storage.NormalizeExcludedFolders(p.ExcludedFolders);
             foreach(var s in p.Sources)Paths.Items.Add(s.Path);
             bool restoreOnly=p.Sources.Length==0;
             Target.IsReadOnly=!restoreOnly;
@@ -43,6 +45,7 @@ partial class SettingsDialog : Window
             RestoreButton.Visibility=restoreOnly?Visibility.Visible:Visibility.Collapsed;
         }else{
             currentExcludes=Storage.DefaultExcludes.ToArray();
+            currentExcludedFolders=[];
             BrowseButton.Visibility=Visibility.Visible;
             MigrateButton.Visibility=Visibility.Collapsed;
             RestoreButton.Visibility=Visibility.Visible;
@@ -84,9 +87,15 @@ partial class SettingsDialog : Window
             SpeedLabel.Text=T("性能模式","Performance");
             QuotaLabel.Text=T("空间上限","Storage Cap");
             QuotaHint.Text=T("GiB · 0 不限，支持小数","GiB · 0 = unlimited, decimals OK");
-            ExcludesLabel.Text=T("排除规则","Exclusions");
-            EditExcludesButton.Content=T("编辑规则…","Edit Rules…");
-            EditExcludesButton.ToolTip=T("在独立列表中逐条查看、新增、编辑或删除排除规则","Open a dedicated editor to view, add, edit, or delete exclusion rules one by one");
+            ExcludesLabel.Text=T("后缀排除","File Excludes");
+            EditExcludesButton.Content=T("编辑…","Edit…");
+            EditExcludesButton.ToolTip=T("按后缀或路径通配符跳过文件（如 *.tmp、/src/*.txt）","Manage file extension and path wildcards (e.g. *.tmp, /src/*.txt)");
+            DirNameExcludesLabel.Text=T("通用目录","Folder Names");
+            EditDirNameExcludesButton.Content=T("编辑…","Edit…");
+            EditDirNameExcludesButton.ToolTip=T("按 /目录名/ 或 /a/b/ 格式跳过匹配目录（如 /target/、/a/b/ 不影响 /c/b/）","Manage /name/ or nested /a/b/ folder rules (e.g. /target/, /a/b/ won't skip /c/b/)");
+            ExcludedFoldersLabel.Text=T("指定目录","Skip Folders");
+            EditExcludedFoldersButton.Content=T("选择…","Select…");
+            EditExcludedFoldersButton.ToolTip=T("打开资源管理器选择要精准排除的绝对路径文件夹，不误伤其他同名目录","Pick exact folder paths in File Explorer to exclude without affecting same-named folders elsewhere");
             UpdateExcludesSummary();
             LanguageLabel.Text=T("界面语言","Language");
             LanguageHint.Text=T("切换立即生效","Applies immediately");
@@ -190,24 +199,55 @@ partial class SettingsDialog : Window
     }
     void UpdateExcludesSummary()
     {
-        if(currentExcludes.Length==0){
-            ExcludesSummary.Text=T("未设置排除规则（备份全部文件）","No exclusion rules (all files backed up)");
+        var fileRules=currentExcludes.Where(x=>!string.IsNullOrWhiteSpace(x)&&!Storage.IsDirNameExclude(x)).ToArray();
+        var dirRules=currentExcludes.Where(Storage.IsDirNameExclude)
+            .Select(Storage.NormalizeDirNameExclude)
+            .Where(x=>!string.IsNullOrEmpty(x))
+            .Select(x=>x!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if(fileRules.Length==0){
+            ExcludesSummary.Text=T("未设置后缀排除规则","No file extension exclusions");
             ExcludesSummary.ToolTip=null;
-            return;
+        }else{
+            var preview=string.Join("; ",fileRules.Take(4));
+            if(fileRules.Length>4)preview+=" …";
+            ExcludesSummary.Text=T($"已启用 {fileRules.Length} 条：{preview}",$"{fileRules.Length} active: {preview}");
+            ExcludesSummary.ToolTip=string.Join(Environment.NewLine,fileRules);
         }
-        var preview=string.Join("; ",currentExcludes.Take(4));
-        if(currentExcludes.Length>4)preview+=" …";
-        ExcludesSummary.Text=T($"已启用 {currentExcludes.Length} 条：{preview}",$"{currentExcludes.Length} active: {preview}");
-        ExcludesSummary.ToolTip=string.Join(Environment.NewLine,currentExcludes);
+        if(dirRules.Length==0){
+            DirNameExcludesSummary.Text=T("未设置通用目录名规则","No folder-name rules");
+            DirNameExcludesSummary.ToolTip=null;
+        }else{
+            var preview=string.Join("; ",dirRules.Take(4));
+            if(dirRules.Length>4)preview+=" …";
+            DirNameExcludesSummary.Text=T($"已启用 {dirRules.Length} 个：{preview}",$"{dirRules.Length} active: {preview}");
+            DirNameExcludesSummary.ToolTip=string.Join(Environment.NewLine,dirRules);
+        }
+        if(currentExcludedFolders.Length==0){
+            ExcludedFoldersSummary.Text=T("未指定排除文件夹","No excluded folders");
+            ExcludedFoldersSummary.ToolTip=null;
+        }else{
+            var preview=currentExcludedFolders.Length==1
+                ?currentExcludedFolders[0]
+                :string.Join("; ",currentExcludedFolders.Take(2))+(currentExcludedFolders.Length>2?" …":"");
+            ExcludedFoldersSummary.Text=T($"已排除 {currentExcludedFolders.Length} 个：{preview}",$"{currentExcludedFolders.Length} excluded: {preview}");
+            ExcludedFoldersSummary.ToolTip=string.Join(Environment.NewLine,currentExcludedFolders);
+        }
     }
-    void EditExcludesClick(object sender,RoutedEventArgs e)
+    void OpenExcludesEditor(int initialTab)
     {
-        var editor=new ExcludesDialog(currentExcludes){Owner=this};
+        var editor=new ExcludesDialog(currentExcludes,currentExcludedFolders,Paths.Items.Cast<string>(),initialTab){Owner=this};
         if(editor.ShowDialog()==true){
             currentExcludes=editor.ResultRules;
+            currentExcludedFolders=editor.ResultFolders;
             UpdateExcludesSummary();
         }
     }
+    void EditExcludesClick(object sender,RoutedEventArgs e)=>OpenExcludesEditor(0);
+    void EditDirNameExcludesClick(object sender,RoutedEventArgs e)=>OpenExcludesEditor(1);
+    void EditExcludedFoldersClick(object sender,RoutedEventArgs e)=>OpenExcludesEditor(2);
     void MigrateClick(object sender,RoutedEventArgs e)
     {
         if(app.Plan is not Plan plan)return;
@@ -321,11 +361,13 @@ partial class SettingsDialog : Window
                       $"Quota set to {gib} GiB. Once exceeded on future backups, the oldest snapshots and unreferenced files will be permanently deleted. Enable this quota?"),
                     T("确认自动清理","Confirm Auto-Pruning"),MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             var excludes=currentExcludes;
+            var excludedFolders=Storage.NormalizeExcludedFolders(currentExcludedFolders);
             var p=Storage.Configure(Target.Text.Trim(),Paths.Items.Cast<string>(),intervals[Freq.SelectedIndex],Hour.SelectedIndex,Login.IsChecked==true) with {
                 Speed=Speed.SelectedIndex,
                 QuotaBytes=quota,
                 UseVss=UseVss.IsChecked==true,
-                Excludes=excludes
+                Excludes=excludes,
+                ExcludedFolders=excludedFolders
             };
             if(app.Plan!=null&&string.Equals(app.Plan.Target,p.Target,StringComparison.OrdinalIgnoreCase)){
                 var removed=app.Plan.Sources.Where(old=>!p.Sources.Any(cur=>Storage.SameSource(cur,old))).ToArray();

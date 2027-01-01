@@ -121,13 +121,35 @@
       </StackPanel>
      </Grid>
 
-     <Grid Margin="0,0,0,14">
+     <Grid Margin="0,0,0,10">
       <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-      <TextBlock x:Name="ExcludesLabel" Text="排除规则" VerticalAlignment="Center" Foreground="{DynamicResource FgSecondary}"/>
+      <TextBlock x:Name="ExcludesLabel" Text="后缀排除" VerticalAlignment="Center" Foreground="{DynamicResource FgSecondary}"/>
       <DockPanel Grid.Column="1">
-       <Button x:Name="EditExcludesButton" DockPanel.Dock="Right" Content="编辑规则…" Click="EditExcludesClick" Margin="8,0,0,0" Padding="12,5"/>
+       <Button x:Name="EditExcludesButton" DockPanel.Dock="Right" Content="编辑…" Click="EditExcludesClick" Margin="8,0,0,0" Padding="12,5"/>
        <Border Background="{DynamicResource BgInputReadOnly}" BorderBrush="{DynamicResource BorderBase}" BorderThickness="1" CornerRadius="6" Padding="9,6">
         <TextBlock x:Name="ExcludesSummary" FontSize="13" Foreground="{DynamicResource FgSecondary}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+       </Border>
+      </DockPanel>
+     </Grid>
+
+     <Grid Margin="0,0,0,10">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <TextBlock x:Name="DirNameExcludesLabel" Text="通用目录" VerticalAlignment="Center" Foreground="{DynamicResource FgSecondary}"/>
+      <DockPanel Grid.Column="1">
+       <Button x:Name="EditDirNameExcludesButton" DockPanel.Dock="Right" Content="编辑…" Click="EditDirNameExcludesClick" Margin="8,0,0,0" Padding="12,5"/>
+       <Border Background="{DynamicResource BgInputReadOnly}" BorderBrush="{DynamicResource BorderBase}" BorderThickness="1" CornerRadius="6" Padding="9,6">
+        <TextBlock x:Name="DirNameExcludesSummary" FontSize="13" Foreground="{DynamicResource FgSecondary}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+       </Border>
+      </DockPanel>
+     </Grid>
+
+     <Grid Margin="0,0,0,14">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <TextBlock x:Name="ExcludedFoldersLabel" Text="指定目录" VerticalAlignment="Center" Foreground="{DynamicResource FgSecondary}"/>
+      <DockPanel Grid.Column="1">
+       <Button x:Name="EditExcludedFoldersButton" DockPanel.Dock="Right" Content="选择…" Click="EditExcludedFoldersClick" Margin="8,0,0,0" Padding="12,5"/>
+       <Border Background="{DynamicResource BgInputReadOnly}" BorderBrush="{DynamicResource BorderBase}" BorderThickness="1" CornerRadius="6" Padding="9,6">
+        <TextBlock x:Name="ExcludedFoldersSummary" FontSize="13" Foreground="{DynamicResource FgSecondary}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
        </Border>
       </DockPanel>
      </Grid>

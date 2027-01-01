@@ -88,11 +88,18 @@
   <DockPanel>
    <Button x:Name="CancelTask" DockPanel.Dock="Right" Content="取消任务" Click="CancelClick" VerticalAlignment="Center" Margin="14,0,0,0" Padding="14,6" Background="{DynamicResource BgButton}" BorderBrush="{DynamicResource DangerBorder}" Foreground="{DynamicResource DangerFg}"/>
    <StackPanel>
-    <DockPanel Margin="0,0,0,7">
+    <DockPanel Margin="0,0,0,5">
      <TextBlock x:Name="ProgressTitle" DockPanel.Dock="Left" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource ProgressTitleFg}" Margin="0,0,12,0"/>
      <TextBlock x:Name="ProgressDetail" FontSize="12" Foreground="{DynamicResource ProgressDetailFg}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
     </DockPanel>
-    <ProgressBar x:Name="TaskProgress" Height="7" Minimum="0" Maximum="100" Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource ProgressTrack}" BorderThickness="0"/>
+    <ProgressBar x:Name="TaskProgress" Height="6" Minimum="0" Maximum="100" Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource ProgressTrack}" BorderThickness="0"/>
+    <StackPanel x:Name="FileProgressPanel" Visibility="Collapsed" Margin="0,8,0,0">
+     <DockPanel Margin="0,0,0,4">
+      <TextBlock x:Name="FileProgressTitle" DockPanel.Dock="Left" FontWeight="Medium" FontSize="12" Foreground="{DynamicResource ProgressTitleFg}" Margin="0,0,10,0"/>
+      <TextBlock x:Name="FileProgressDetail" FontSize="12" Foreground="{DynamicResource ProgressDetailFg}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+     </DockPanel>
+     <ProgressBar x:Name="FileProgress" Height="5" Minimum="0" Maximum="100" Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource ProgressTrack}" BorderThickness="0"/>
+    </StackPanel>
    </StackPanel>
   </DockPanel>
  </Border>
@@ -178,8 +185,6 @@
   <DockPanel>
    <DockPanel DockPanel.Dock="Top" Margin="5,0,5,17">
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-     <Button x:Name="ViewIssues" Visibility="Collapsed" Click="ViewIssuesClick" Margin="0,0,8,0" Padding="12,8"
-             Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource WarnBorder}" Foreground="{DynamicResource WarnFg}" Content="⚠ 查看异常详情"/>
      <Button x:Name="Copy" Background="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentFg}" Content="复制到…" Padding="20,8" Click="CopyClick"/>
     </StackPanel>
     <StackPanel><TextBlock x:Name="Heading" Text="还没有备份" FontSize="22" FontWeight="SemiBold"/><TextBlock x:Name="Details" FontSize="12" Foreground="{DynamicResource FgMuted}" Margin="0,6,0,0" TextWrapping="Wrap"/></StackPanel>

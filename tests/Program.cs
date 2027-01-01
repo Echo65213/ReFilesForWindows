@@ -533,25 +533,111 @@ File.Delete(exFileNamedModules);
 var exSnapDeleteOnly=Job().Backup(exPlan);
 Check(exSnapDeleteOnly.HasChanges&&exSnapDeleteOnly.Copied==0&&exSnapDeleteOnly.Linked==1,"仅删除文件的快照 HasChanges 为 true");
 
-// Built-in default exclusion rules skip temp/lock/build/media cache junk without touching real user files (including 3D .obj models).
+// Built-in default exclusions split into file extensions + global /name/ cache folders, while leaving /target/ and /out/ opt-in.
 Check(IsExcluded("~$季度报表.docx",false,DefaultExcludes)&&
       IsExcluded("movie.td",false,DefaultExcludes)&&
       IsExcluded("a.pyc",false,DefaultExcludes)&&
       IsExcluded("Main.class",false,DefaultExcludes)&&
+      IsExcluded("Thumbs.db",false,DefaultExcludes)&&
       IsExcluded("node_modules",true,DefaultExcludes)&&
       IsExcluded("obj",true,DefaultExcludes)&&
-      IsExcluded("target",true,DefaultExcludes)&&
-      IsExcluded("out",true,DefaultExcludes)&&
       IsExcluded("CacheClip",true,DefaultExcludes)&&
       IsExcluded("Catalog Previews.lrdata",true,DefaultExcludes)&&
-      !IsExcluded("target",false,DefaultExcludes)&&
-      !IsExcluded("out",false,DefaultExcludes)&&
+      !IsExcluded("node_modules",false,DefaultExcludes)&&
+      !IsExcluded("target",true,DefaultExcludes)&&
+      !IsExcluded("out",true,DefaultExcludes)&&
+      IsExcluded("target",true,["/target/"])&&
+      !IsExcluded("target",false,["/target/"])&&
       IsExcluded("target",true,["/target"])&&
-      !IsExcluded("target",false,["/target"])&&
+      NormalizeDirNameExclude("target")=="/target/"&&
+      NormalizeDirNameExclude("/target/")=="/target/"&&
+      NormalizeDirNameExclude("node_modules/")=="/node_modules/"&&
+      NormalizeDirNameExclude("a/b")=="/a/b/"&&
+      NormalizeDirNameExclude("/a/b/")=="/a/b/"&&
+      NormalizeDirNameExclude(@"D:\a\b")==null&&
+      NormalizeFileExclude("src\\*.txt")=="/src/*.txt"&&
+      NormalizeFileExclude("/src/*.txt")=="/src/*.txt"&&
+      ValidateFileExclude("**/*.txt").Error!=null&&
+      ValidateFileExclude("*.*").Error!=null&&
+      ValidateFileExclude("*.").Error!=null&&
+      ValidateFileExclude("\"*.txt\"").Error!=null&&
+      ValidateFileExclude("../a.txt").Error!=null&&
+      ValidateFileExclude("/a//b.txt").Error!=null&&
+      ValidateDirNameExclude("/*/").Error!=null&&
+      ValidateDirNameExclude("/a/**/b/").Error!=null&&
+      ValidateDirNameExclude("/a//b/").Error!=null&&
+      ValidateDirNameExclude("../b/").Error!=null&&
       !IsExcluded("character.obj",false,DefaultExcludes)&&
       !IsExcluded("季度报表.docx",false,DefaultExcludes)&&
       !IsExcluded("Program.cs",false,DefaultExcludes)&&
-      !IsExcluded("Cargo.lock",false,DefaultExcludes),"默认排除规则正确跳过临时/锁/编译/渲染缓存（含 target/、out/ 与前导斜杠兼容）且不误杀正常文档与 3D .obj 模型");
+      !IsExcluded("Cargo.lock",false,DefaultExcludes),"默认排除、多级路径规范化及无效通配符校验全部准确");
+
+// Multi-level folder (/a/b/ skips a/b but keeps c/b) and multi-level file wildcard (/src/*.txt skips src/*.txt but keeps other/*.txt & root .txt).
+var multiExSrc=Dir("MultiExSrc");
+var multiExRepo=Dir("MultiExRepo");
+var multiAB=Dir(@"MultiExSrc\a\b");
+var multiCB=Dir(@"MultiExSrc\c\b");
+var multiSubAB=Dir(@"MultiExSrc\proj\a\b");
+var multiSrcDir=Dir(@"MultiExSrc\src");
+var multiOtherDir=Dir(@"MultiExSrc\other");
+File.WriteAllText(Path.Combine(multiAB,"skip-ab.txt"),"skip-ab");
+File.WriteAllText(Path.Combine(multiSubAB,"skip-sub-ab.txt"),"skip-sub-ab");
+File.WriteAllText(Path.Combine(multiCB,"keep-cb.txt"),"keep-cb");
+File.WriteAllText(Path.Combine(multiSrcDir,"skip-src.txt"),"skip-src-txt");
+File.WriteAllText(Path.Combine(multiSrcDir,"keep-src.cs"),"keep-src-cs");
+File.WriteAllText(Path.Combine(multiOtherDir,"keep-other.txt"),"keep-other-txt");
+File.WriteAllText(Path.Combine(multiExSrc,"keep-root.txt"),"keep-root-txt");
+var multiExPlan=Configure(multiExRepo,[multiExSrc],0,20,false) with {
+    Speed=2,
+    QuotaBytes=20*1024*1024,
+    Excludes=ParseExcludes("/a/b/; /src/*.txt")
+};
+var multiExSnap=Job().Backup(multiExPlan);
+Check(!multiExSnap.Partial&&multiExSnap.Copied==4&&
+      At(multiExSnap,@"MultiExSrc\a\b\skip-ab.txt")==""&&
+      At(multiExSnap,@"MultiExSrc\proj\a\b\skip-sub-ab.txt")==""&&
+      At(multiExSnap,@"MultiExSrc\c\b\keep-cb.txt")!=""&&
+      At(multiExSnap,@"MultiExSrc\src\skip-src.txt")==""&&
+      At(multiExSnap,@"MultiExSrc\src\keep-src.cs")!=""&&
+      At(multiExSnap,@"MultiExSrc\other\keep-other.txt")!=""&&
+      At(multiExSnap,@"MultiExSrc\keep-root.txt")!="",
+      "多级目录 /a/b/ 不误杀 /c/b/，多级文件通配符 /src/*.txt 不误杀其他目录 .txt 与同目录非 .txt");
+
+// Exact absolute-path folder exclusions skip only the specified folder (both in quota precheck and Walk) while keeping same-named folders elsewhere.
+var exFolderSrc=Dir("ExcludeFolderSrc");
+var exFolderRepo=Dir("ExcludeFolderRepo");
+var exProjATarget=Dir(@"ExcludeFolderSrc\projA\target");
+var exProjATargetNested=Dir(@"ExcludeFolderSrc\projA\target\nested");
+var exProjBTarget=Dir(@"ExcludeFolderSrc\projB\target");
+File.WriteAllText(Path.Combine(exFolderSrc,"keep.txt"),"root-ok");
+File.WriteAllText(Path.Combine(exProjATarget,"a.txt"),"skip-a");
+File.WriteAllBytes(Path.Combine(exProjATargetNested,"huge.bin"),new byte[512*1024]);
+File.WriteAllText(Path.Combine(exProjBTarget,"b.txt"),"keep-b");
+var exFolderPlan=Configure(exFolderRepo,[exFolderSrc],0,20,false) with {
+    Speed=2,
+    QuotaBytes=20*1024*1024, // 20 MiB quota exercises PrecheckDir alongside ExcludedFolders
+    Excludes=DefaultExcludes,
+    ExcludedFolders=[exProjATarget.ToUpperInvariant()+"\\"]
+};
+var exFolderSnap=Job().Backup(exFolderPlan);
+Check(!exFolderSnap.Partial&&exFolderSnap.Copied==2&&
+      At(exFolderSnap,@"ExcludeFolderSrc\keep.txt")!=""&&
+      At(exFolderSnap,@"ExcludeFolderSrc\projB\target\b.txt")!=""&&
+      At(exFolderSnap,@"ExcludeFolderSrc\projA\target\a.txt")==""&&
+      At(exFolderSnap,@"ExcludeFolderSrc\projA\target\nested\huge.bin")=="",
+      "指定绝对路径文件夹排除仅跳过目标目录（含子目录）并保留其他项目同名 target 目录");
+// Quota precheck must also ignore the excluded absolute folder (huge file inside excluded folder must not trip tight quota).
+var exTightRepo=Dir("ExcludeFolderTightRepo");
+File.WriteAllBytes(Path.Combine(exProjATargetNested,"huge.bin"),new byte[4*1024*1024]);
+var exTightPlan=Configure(exTightRepo,[exFolderSrc],0,20,false) with {
+    Speed=2,
+    QuotaBytes=2*1024*1024, // Smaller than excluded 4 MiB file, larger than kept files + metadata
+    Excludes=DefaultExcludes,
+    ExcludedFolders=[exProjATarget]
+};
+var exTightSnap=Job().Backup(exTightPlan);
+Check(!exTightSnap.Partial&&exTightSnap.Copied==2&&At(exTightSnap,@"ExcludeFolderSrc\projB\target\b.txt")!=""&&At(exTightSnap,@"ExcludeFolderSrc\projA\target\nested\huge.bin")=="",
+      "配额预检与正式遍历均精准跳过指定绝对路径排除目录");
 for(int r=0;r<10;r++){
     var repeated=SearchHistory(searchPlan,"a.txt",true,0,10,default);
     if(repeated.Length!=6)throw new Exception("连续搜索结果不一致");
@@ -813,19 +899,39 @@ Check(IsBlockedPreviewExtension("run.exe")&&IsBlockedPreviewExtension("script.ps
     var medEntrySize=new Entry("archive.zip",false,500L*1048576L,DateTime.UtcNow,"","").Size;
     Check(bigEntrySize=="2.00 GB"&&medEntrySize=="500.0 MB","大文件大小单位自动升级至 GB 显示");
 
-    // Pre-compiled ExcludeMatcher parity with IsExcluded + SameSource + RecordRun rotation.
-    string[] sampleRules=[..DefaultExcludes,"/target","  ","*.custom","ExactFile.bin","*CacheDir/"];
-    var matcher=new ExcludeMatcher(sampleRules);
-    (string Name,bool IsDir)[] probes=[
-        ("target",true),("target",false),("OUT",true),("out",false),("node_modules",true),
-        ("demo.tmp",false),("a.custom",false),("EXACTFILE.BIN",false),("MyCacheDir",true),("MyCacheDir",false),
-        ("PhotoPreviews.lrdata",true),("PhotoPreviews.lrdata",false),("Thumbs.db",false),("readme.md",false),("src",true)
+    // Pre-compiled ExcludeMatcher parity with IsExcluded (file patterns, multi-level file/folder wildcards, /name/ rules, and exact folder paths).
+    string[] sampleRules=[..DefaultExcludes,"/target/","/a/b/","/src/*.txt","  ","*.custom","ExactFile.bin","/*CacheDir/"];
+    string[] sampleFolders=[@"D:\IdeaProjects\Foo\out\",@"d:\work\temp_dir"];
+    var matcher=new ExcludeMatcher(sampleRules,sampleFolders);
+    (string Name,bool IsDir,string? FullPath)[] probes=[
+        ("target",true,@"D:\Work\target"),("target",false,@"D:\Work\target"),
+        ("b",true,@"D:\Work\a\b"),("b",true,@"D:\Work\c\b"),("b",false,@"D:\Work\a\b"),
+        ("hello.txt",false,@"D:\Work\src\hello.txt"),("hello.txt",false,@"D:\Work\other\hello.txt"),("hello.cs",false,@"D:\Work\src\hello.cs"),
+        ("out",true,@"D:\IdeaProjects\Foo\out"),("out",true,@"D:\IdeaProjects\Bar\out"),("out",false,@"D:\IdeaProjects\Foo\out"),
+        ("temp_dir",true,@"D:\Work\TEMP_DIR\"),("temp_dir",true,@"D:\Other\temp_dir"),
+        ("demo.tmp",false,@"D:\Work\demo.tmp"),("a.custom",false,@"D:\Work\a.custom"),("EXACTFILE.BIN",false,@"D:\Work\EXACTFILE.BIN"),
+        ("MyCacheDir",true,@"D:\Work\MyCacheDir"),("MyCacheDir",false,@"D:\Work\MyCacheDir"),
+        ("Thumbs.db",false,@"D:\Work\Thumbs.db"),("readme.md",false,@"D:\Work\readme.md"),("src",true,@"D:\Work\src")
     ];
-    bool parity=probes.All(x=>matcher.Matches(x.Name,x.IsDir)==IsExcluded(x.Name,x.IsDir,sampleRules));
-    Check(parity&&matcher.Matches("target",true)&&!matcher.Matches("target",false)&&
-          matcher.Matches("MyCacheDir",true)&&!matcher.Matches("MyCacheDir",false)&&
-          matcher.Matches("demo.tmp",false)&&!matcher.Matches("readme.md",false),
-          "预编译排除匹配器与静态排除规则在目录、通配符及边界用例上完全一致");
+    bool parity=probes.All(x=>matcher.Matches(x.Name,x.IsDir,x.FullPath)==IsExcluded(x.Name,x.IsDir,sampleRules,sampleFolders,x.FullPath));
+    Check(parity&&
+          matcher.Matches("b",true,@"D:\Work\a\b")&&
+          !matcher.Matches("b",true,@"D:\Work\c\b")&&
+          !matcher.Matches("b",false,@"D:\Work\a\b")&&
+          matcher.Matches("hello.txt",false,@"D:\Work\src\hello.txt")&&
+          !matcher.Matches("hello.txt",false,@"D:\Work\other\hello.txt")&&
+          !matcher.Matches("hello.cs",false,@"D:\Work\src\hello.cs")&&
+          matcher.Matches("target",true,@"D:\Work\target")&&
+          !matcher.Matches("target",false,@"D:\Work\target")&&
+          matcher.Matches("out",true,@"D:\IdeaProjects\Foo\out")&&
+          !matcher.Matches("out",true,@"D:\IdeaProjects\Bar\out")&&
+          !matcher.Matches("out",false,@"D:\IdeaProjects\Foo\out")&&
+          matcher.Matches("temp_dir",true,@"D:\Work\TEMP_DIR\")&&
+          matcher.Matches("MyCacheDir",true,@"D:\Work\MyCacheDir")&&
+          !matcher.Matches("MyCacheDir",false,@"D:\Work\MyCacheDir")&&
+          matcher.Matches("demo.tmp",false,@"D:\Work\demo.tmp")&&
+          !matcher.Matches("readme.md",false,@"D:\Work\readme.md"),
+          "预编译排除匹配器与静态排除规则在后缀、多级路径通配符、/a/b/ 与指定绝对路径目录用例上完全一致");
     Check(SameSource(new Source(@"D:\Work","Work","ID-1"),new Source(@"D:\Other","Other","ID-1"))&&
           SameSource(new Source(@"D:\Work","Work",""),new Source(@"d:\work","work",""))&&
           !SameSource(new Source(@"D:\Work","Work","ID-1"),new Source(@"D:\Other","Other","ID-2")),
@@ -854,12 +960,13 @@ Check(IsBlockedPreviewExtension("run.exe")&&IsBlockedPreviewExtension("script.ps
     var juncSnap=Job().Backup(juncPlan);
     var juncIssues=Issues(juncPlan,juncSnap.Id);
     var juncEntries=ListFolder(juncPlan,juncSnap,["JuncSrc"],default,0,20).ToArray();
-    Check(juncSnap.Partial&&juncSnap.Copied==1&&juncSnap.Skipped==1&&
+    var juncSnap2=Job().Backup(juncPlan);
+    Check(!juncSnap.Partial&&juncSnap.Copied==1&&juncSnap.Skipped==0&&
           juncEntries.Length==1&&juncEntries[0].Name=="normal.txt"&&
-          juncIssues.Length==1&&juncIssues[0].Path==juncPath&&juncIssues[0].Kind=="不支持的链接目录"&&!juncIssues[0].KeptHistory,
-          "来源内部联接目录安全跳过并记入异常日志，绝不追踪外部目标也不中断整轮备份");
+          juncIssues.Length==0&&!juncSnap2.Partial&&!juncSnap2.HasChanges,
+          "来源内部联接目录静默安全跳过，不追踪外部目标也不产生异常或假变化");
     L10n.SetLanguage(L10n.English);
-    Check(juncIssues[0].KindDisplay=="Unsupported link folder","英文模式下联接目录异常类型自动翻译");
+    Check(L10n.IssueKind("不支持的链接目录")=="Unsupported link folder","英文模式下历史联接目录异常类型仍可正常翻译");
     L10n.SetLanguage(L10n.Chinese);
 
     // Restore-only mode: OpenExisting opens a backup repository without local settings or source folders.
@@ -896,4 +1003,29 @@ Check(IsBlockedPreviewExtension("run.exe")&&IsBlockedPreviewExtension("script.ps
           Job().Export(restorePlan,crashSnap,["CrashSource"],[restoreEntry],restoreOut2)==(1,0)&&
           File.ReadAllText(Path.Combine(restoreOut2,"important.txt"))=="precious-v1",
           "恢复模式下即使索引目录缺失也能自动重建并取回历史文件");
+
+    // Dual-progress reporting: pre-scan counts non-excluded files accurately, overall progress is monotonic, and finalizing reaches TotalFiles.
+    var progSrc=Dir("ProgressSrc");
+    var progSkipDir=Dir(@"ProgressSrc\skip-me");
+    var progRepo=Dir("ProgressRepo");
+    for(int i=0;i<6;i++)File.WriteAllText(Path.Combine(progSrc,$"f{i}.txt"),$"content-{i}");
+    File.WriteAllText(Path.Combine(progSrc,"ignored.tmp"),"skip");
+    File.WriteAllText(Path.Combine(progSkipDir,"hidden.txt"),"skip-folder");
+    var progPlan=Configure(progRepo,[progSrc],0,20,false) with {
+        Speed=2,Excludes=DefaultExcludes,ExcludedFolders=[progSkipDir]
+    };
+    var events=new List<EngineProgress>();
+    var progEngine=new Engine(default,_=>{}) { DetailedProgress=events.Add };
+    var progSnap=progEngine.Backup(progPlan);
+    var workEvents=events.Where(e=>!e.Scanning&&!e.Finalizing).ToArray();
+    bool monotonic=true;
+    for(int i=1;i<workEvents.Length;i++)
+        if(workEvents[i].DoneFiles<workEvents[i-1].DoneFiles)monotonic=false;
+    Check(progSnap.Copied==6&&
+          events.Any(e=>e.Scanning)&&
+          workEvents.Length>0&&
+          workEvents.All(e=>e.TotalFiles==6&&e.DoneFiles<=e.TotalFiles)&&
+          monotonic&&
+          events.Any(e=>e.Finalizing&&e.DoneFiles==6&&e.TotalFiles==6&&e.OverallPercent==100d),
+          "双进度上报在预扫描、处理和提交阶段准确统计非排除文件总数并单调推进");
 }

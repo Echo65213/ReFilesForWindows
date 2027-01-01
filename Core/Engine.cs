@@ -6,6 +6,19 @@ using static TimeBackup.Storage;
 
 namespace TimeBackup;
 
+public sealed record EngineProgress(
+    string Message,
+    long DoneFiles=0,
+    long TotalFiles=0,
+    double? FilePercent=null,
+    double SpeedMiBps=0,
+    string CurrentFile="",
+    bool Scanning=false,
+    bool Finalizing=false)
+{
+    public double? OverallPercent=>!Scanning&&TotalFiles>0?Math.Clamp(DoneFiles*100d/TotalFiles,0,100):null;
+}
+
 public sealed partial class Engine(CancellationToken token,Action<string> progress,Func<bool>? paused=null)
 {
     sealed class SourceFileException(string kind,string message,bool retryable,bool missing=false,Exception? inner=null) : IOException(message,inner)
@@ -19,10 +32,11 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
     byte[] buffer=[];
     readonly Stopwatch timer=Stopwatch.StartNew();
     readonly List<BackupIssue> lastIssues=[];
-    long next,refresh,pressure,copied,linked,carried,skipped,written;
+    long next,refresh,pressure,copied,linked,carried,skipped,written,totalFiles;
     int rate=64, preference, batch;
     long traffic, windowBytes, windowStart;
     double latency;
+    public Action<EngineProgress>? DetailedProgress {get;set;}
     public long ResumedBytes {get; private set;}
     public long RemovedSnapshots {get; private set;}
     public IReadOnlyList<BackupIssue> LastIssues=>lastIssues;
@@ -63,7 +77,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
             rate=!free?8:latency>100?Math.Min(16,budget):latency>40?Math.Min(32,budget):budget;
             latency=0;
             if(busy>=2||m.Available is >0 and <805306368){
-                progress(L10n.T("资源紧张，暂缓 30 秒","System busy, backing off for 30s"));
+                EmitProgress(L10n.T("资源紧张，暂缓 30 秒","System busy, backing off for 30s"),null,0,"",scanning:false,finalizing:false);
                 if(token.WaitHandle.WaitOne(30000))token.ThrowIfCancellationRequested();
                 busy=0;
             }
@@ -72,10 +86,15 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         traffic+=bytes;
         if(now>=refresh){
             var speed=(traffic-windowBytes)*1000d/(Math.Max(1,now-windowStart)*1048576d);
-            progress(total>0
-                ?$"{pos*100d/total:F1}% · {speed:F1} MiB/s · {name}"
-                :L10n.T($"已处理 {copied+linked+carried+skipped:N0} 个文件 · {name}",$"Processed {copied+linked+carried+skipped:N0} files · {name}"));
-            windowBytes=traffic;windowStart=now;refresh=now+500;
+            long done=copied+linked+carried+skipped;
+            double? filePct=total>0?Math.Clamp(pos*100d/total,0,100):(totalFiles>0?100d:null);
+            string msg=total>0
+                ?$"{filePct:F1}% · {speed:F1} MiB/s · {name}"
+                :totalFiles>0
+                    ?L10n.T($"已处理 {done:N0} / {Math.Max(totalFiles,done):N0} 个文件 · {name}",$"Processed {done:N0} / {Math.Max(totalFiles,done):N0} files · {name}")
+                    :L10n.T($"已处理 {done:N0} 个文件 · {name}",$"Processed {done:N0} files · {name}");
+            EmitProgress(msg,filePct,speed,name,scanning:false,finalizing:false);
+            windowBytes=traffic;windowStart=now;refresh=now+150;
         }
         // Charge elapsed work against both budgets. Only sleep in batches (Windows timer granularity).
         int perSecond=rate switch {<=8=>250,<=16=>600,<=64=>3000,_=>10000};
@@ -83,6 +102,21 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         if(bytes==0&&++batch%16!=0)return;
         long wait=next/1000-now;
         if(wait>=12&&token.WaitHandle.WaitOne((int)Math.Min(wait,250)))token.ThrowIfCancellationRequested();
+    }
+
+    void WaitIfPaused()
+    {
+        token.ThrowIfCancellationRequested();
+        while(paused?.Invoke()==true)if(token.WaitHandle.WaitOne(250))token.ThrowIfCancellationRequested();
+    }
+
+    void EmitProgress(string message,double? filePercent,double speedMiBps,string currentFile,bool scanning,bool finalizing)
+    {
+        progress(message);
+        if(DetailedProgress==null)return;
+        long done=copied+linked+carried+skipped;
+        long total=scanning?totalFiles:Math.Max(totalFiles,done);
+        DetailedProgress(new EngineProgress(message,done,total,filePercent,speedMiBps,currentFile,scanning,finalizing));
     }
 
     static int Win32Code(Exception ex)=>((uint)ex.HResult>>16)==0x8007?(ex.HResult&0xFFFF):0;
@@ -208,38 +242,69 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
             var dir=CheckDir(src.Path);
             if(DirId(dir)!=src.Identity||Overlap(dir,p.Target))throw new IOException(L10n.T("来源路径或身份改变：","Source folder path or identity changed: ")+src.Path);
         }
-        using ShadowSet? shadow=p.UseVss?ShadowSet.Create(p.Sources.Select(x=>x.Path),token,progress):null;
+        Action<string> vssProgress=msg=>EmitProgress(msg,null,0,"",scanning:true,finalizing:false);
+        using ShadowSet? shadow=p.UseVss?ShadowSet.Create(p.Sources.Select(x=>x.Path),token,vssProgress):null;
         var staging=CheckDir(Directory.CreateDirectory(Path.Combine(p.Target,".staging")).FullName);
         using var stage=new TemporaryTree(staging);
         using var catalog=new DirectoryIndex(p.Target,true);
         catalog.Recover(p,token);
         var pending=CheckDir(Directory.CreateDirectory(stage.Location).FullName);
         catalog.Collect(p);
-        var excludeMatcher=new ExcludeMatcher(p.Excludes);
-        // Check the lower bound before writing any data. Counting only changed
-        // files could discard history even though the latest tree alone cannot fit.
-        if(p.QuotaBytes>0){
-            long required=0;
-            void PrecheckDir(string scanDir,int depth)
+        var excludeMatcher=new ExcludeMatcher(p.Excludes??DefaultExcludes,p.ExcludedFolders);
+        // Pre-scan all sources once to count total files for accurate overall progress and,
+        // when a quota is set, verify the lower bound before writing any data.
+        totalFiles=0;
+        {
+            long required=0,discovered=0,lastScanReport=timer.ElapsedMilliseconds;
+            EmitProgress(L10n.T("正在统计待备份文件…","Counting files to back up…"),null,0,"",scanning:true,finalizing:false);
+            void PrecheckDir(string logicalDir,string scanDir,int depth)
             {
-                if(depth>180)throw new IOException(L10n.T("目录层级过深：","Directory nesting too deep: ")+scanDir);
-                foreach(var item in new DirectoryInfo(scanDir).EnumerateFileSystemInfos("*",new EnumerationOptions{
-                    RecurseSubdirectories=false,AttributesToSkip=0,IgnoreInaccessible=false})){
-                    Limit(item.Name);
-                    bool isDir=item is DirectoryInfo;
-                    if(excludeMatcher.Matches(item.Name,isDir))continue;
-                    if(isDir){
-                        if(item.Attributes.HasFlag(FileAttributes.ReparsePoint))continue;
-                        PrecheckDir(item.FullName,depth+1);
-                    }else if(item is FileInfo file&&!item.Attributes.HasFlag(FileAttributes.ReparsePoint)){
-                        try{
-                            required=checked(required+file.Length);
-                            CheckQuota(required,p.QuotaBytes);
-                        }catch(FileNotFoundException){}
+                if(depth>180)throw new IOException(L10n.T("目录层级过深：","Directory nesting too deep: ")+logicalDir);
+                IEnumerator<FileSystemInfo> enumerator;
+                try{
+                    enumerator=new DirectoryInfo(scanDir).EnumerateFileSystemInfos("*",new EnumerationOptions{
+                        RecurseSubdirectories=false,AttributesToSkip=0,IgnoreInaccessible=false}).GetEnumerator();
+                }catch(Exception ex) when(depth>0&&IsMissingError(ex)&&!Directory.Exists(scanDir)){
+                    return;
+                }
+                using(enumerator){
+                    while(true){
+                        bool hasNext;
+                        try{hasNext=enumerator.MoveNext();}
+                        catch(Exception ex) when(depth>0&&IsMissingError(ex)&&!Directory.Exists(scanDir)){break;}
+                        if(!hasNext)break;
+                        var item=enumerator.Current;
+                        WaitIfPaused();
+                        bool isDir=item is DirectoryInfo;
+                        string? childLogical=isDir||excludeMatcher.NeedsFullPathForFiles?Path.Combine(logicalDir,item.Name):null;
+                        if(excludeMatcher.Matches(item.Name,isDir,childLogical))continue;
+                        if(isDir){
+                            if(item.Attributes.HasFlag(FileAttributes.ReparsePoint))continue;
+                            PrecheckDir(childLogical!,item.FullName,depth+1);
+                        }else{
+                            discovered++;
+                            if(p.QuotaBytes>0&&item is FileInfo file&&!item.Attributes.HasFlag(FileAttributes.ReparsePoint)){
+                                try{
+                                    required=checked(required+file.Length);
+                                    CheckQuota(required,p.QuotaBytes);
+                                }catch(FileNotFoundException){}
+                            }
+                        }
+                        long now=timer.ElapsedMilliseconds;
+                        if(now-lastScanReport>=150){
+                            totalFiles=discovered;
+                            EmitProgress(L10n.T($"正在统计待备份文件… 已发现 {discovered:N0} 个",$"Counting files… {discovered:N0} found"),null,0,item.Name,scanning:true,finalizing:false);
+                            lastScanReport=now;
+                        }
                     }
                 }
             }
-            foreach(var src in p.Sources)PrecheckDir(shadow?.Map(src.Path)??CheckDir(src.Path),0);
+            foreach(var src in p.Sources){
+                string logicalRoot=shadow!=null?src.Path:CheckDir(src.Path);
+                PrecheckDir(logicalRoot,shadow?.Map(src.Path)??logicalRoot,0);
+            }
+            totalFiles=discovered;
+            EmitProgress(L10n.T($"开始备份，共 {totalFiles:N0} 个文件…",$"Starting backup ({totalFiles:N0} files)…"),0,0,"",scanning:false,finalizing:false);
         }
         long currentBytes=0;
         int retryBudgetMs=3000;
@@ -251,6 +316,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                 throw new IOException(L10n.T("来源路径或身份改变：","Source folder path or identity changed: ")+src.Path);
             Walk(src.Path,"root",Name(src.Alias),0,src.Alias);
         }
+        EmitProgress(L10n.T("正在写入快照索引并提交…","Writing snapshot index and committing…"),null,0,"",scanning:false,finalizing:true);
         var digest=catalog.Seal(token);
         var result=new Snapshot(catalog.Id,start,DateTime.UtcNow,p,copied,linked,written,digest,
             Carried:carried,Skipped:skipped,IssuesHash:catalog.IssuesHash,UsedVss:shadow!=null);
@@ -334,20 +400,12 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                         Limit(f.Name);
                         if(!visited.Add(f.Name))continue;
                         bool isDir=f is DirectoryInfo;
-                        if(excludeMatcher.Matches(f.Name,isDir))continue;
+                        string? childLogical=isDir||excludeMatcher.NeedsFullPathForFiles?Path.Combine(logicalDir,f.Name):null;
+                        if(excludeMatcher.Matches(f.Name,isDir,childLogical))continue;
                         if(isDir){
-                            if(f.Attributes.HasFlag(FileAttributes.ReparsePoint)){
-                                skipped++;
-                                var linkIssue=new BackupIssue(
-                                    Path.Combine(logicalDir,f.Name),srcAlias,"不支持的链接目录","未能备份",
-                                    L10n.T("不支持链接或联接目录，已跳过（不追踪外部目标）","Symbolic links and junctions are not supported; skipped without following"),
-                                    false);
-                                catalog.AddIssue(linkIssue);
-                                lastIssues.Add(linkIssue);
-                                continue;
-                            }
+                            if(f.Attributes.HasFlag(FileAttributes.ReparsePoint))continue;
                             Name(f.Name);
-                            Walk(Path.Combine(logicalDir,f.Name),folder.Index,f.Name,depth+1,srcAlias);
+                            Walk(childLogical!,folder.Index,f.Name,depth+1,srcAlias);
                             continue;
                         }
                         BackupFile(logicalDir,readDir,folder.Index,f.Name,srcAlias,retries,0);

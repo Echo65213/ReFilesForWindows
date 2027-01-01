@@ -28,9 +28,11 @@ sealed partial class Program : Application
     public volatile bool Paused;
     public bool Busy=>cancel!=null;
     public string? ActiveTask {get;private set;}
+    public bool IsBackupTask {get;private set;}
     public bool IsScheduledBackup {get;private set;}
     public bool QuietTask {get;private set;}
     public double? ProgressPercent {get;private set;}
+    public EngineProgress? DetailedProgress {get;private set;}
     public string Message="";
     public event Action? Changed;
     MainWindow? window;
@@ -497,9 +499,11 @@ sealed partial class Program : Application
         alarm.Stop();
         cancel=new();
         ActiveTask=activeName;
+        IsBackupTask=backup;
         IsScheduledBackup=backup&&scheduled;
         QuietTask=quiet;
         ProgressPercent=null;
+        DetailedProgress=null;
         Message=T($"正在准备{activeName}…",$"Preparing {activeName}…");
         Changed?.Invoke();
         var progress=new Progress<string>(name=>{
@@ -509,7 +513,16 @@ sealed partial class Program : Application
             Message=name;
             Changed?.Invoke();
         });
-        var engine=new Engine(cancel.Token,((IProgress<string>)progress).Report,()=>Paused);
+        var detailed=backup?new Progress<EngineProgress>(info=>{
+            if(!Busy)return;
+            DetailedProgress=info;
+            ProgressPercent=info.OverallPercent;
+            Message=info.Message;
+            Changed?.Invoke();
+        }):null;
+        var engine=new Engine(cancel.Token,backup?_=>{}:((IProgress<string>)progress).Report,()=>Paused){
+            DetailedProgress=detailed==null?null:((IProgress<EngineProgress>)detailed).Report
+        };
         string? summary=null;
         bool succeeded=false;
         Window? ResolveOwner()=>dialogOwner is {IsLoaded:true}?dialogOwner:window;
@@ -529,9 +542,11 @@ sealed partial class Program : Application
         }finally{
             cancel.Dispose();cancel=null;
             ActiveTask=null;
+            IsBackupTask=false;
             IsScheduledBackup=false;
             QuietTask=false;
             ProgressPercent=null;
+            DetailedProgress=null;
             if(exiting)Shutdown();
             else {Schedule(!backup);Changed?.Invoke();if(backup)window?.LoadHistory();TrimMemoryIfBackground();}
         }

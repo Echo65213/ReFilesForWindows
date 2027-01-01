@@ -23,14 +23,14 @@
 
 ## 下载
 
-| v1.0.5 下载 | 怎么选 |
+| v1.0.6 下载 | 怎么选 |
 | --- | --- |
-| **安装版** · [下载 EXE](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.0.5/ReFilesForWindows-1.0.5-Setup-win-x64.exe) | 想通过开始菜单打开、在 Windows 设置中卸载，选这个版本。 |
-| **免安装版** · [下载 EXE](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.0.5/ReFilesForWindows-1.0.5-Portable-win-x64.exe) | 想先试用，或把程序放到自己选的目录，下载单个 EXE 即可运行。 |
+| **安装版** · [下载 EXE](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.0.6/ReFilesForWindows-1.0.6-Setup-win-x64.exe) | 想通过开始菜单打开、在 Windows 设置中卸载，选这个版本。 |
+| **免安装版** · [下载 EXE](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.0.6/ReFilesForWindows-1.0.6-Portable-win-x64.exe) | 想先试用，或把程序放到自己选的目录，下载单个 EXE 即可运行。 |
 
 两个版本都内置 .NET 10 运行时。升级前等备份结束，从系统托盘退出旧版，再覆盖安装或替换免安装 EXE。打开「设置」，在窗口底部可以看到当前运行的版本。
 
-[所有发行版](https://github.com/Echo65213/ReFilesForWindows/releases) · [SHA-256 校验清单](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.0.5/SHA256SUMS.txt) · [版本更新记录](CHANGELOG.md)
+[所有发行版](https://github.com/Echo65213/ReFilesForWindows/releases) · [SHA-256 校验清单](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.0.6/SHA256SUMS.txt) · [版本更新记录](CHANGELOG.md)
 
 > [!NOTE]
 > 安装包未做代码签名。若 Windows 显示「Windows 已保护你的电脑」，先确认文件来自此仓库的 GitHub Release，再核对 `SHA256SUMS.txt`。具体方法见下方[常见问题](#常见问题)。
@@ -46,7 +46,7 @@
 | **📄 打开或复制旧文件** | 双击用 Windows 默认应用打开经校验的只读临时副本。需要把文件带走时，勾选后使用「复制到…」。重装或换电脑后可直接点「从备份盘恢复…」挂载旧盘取回。 |
 | **🗂 整理备份来源** | 拖动左侧文件夹可以调整顺序，松手后自动保存，按 Esc 可以取消。移除已有历史的来源会标为「已停备」，可从侧栏隐藏。 |
 | **💽 控制空间、迁移仓库** | 给仓库设置 GiB 上限，累计超限时从最早的时间点淘汰。换盘时使用「迁移到…」，复制并校验历史、重建索引。 |
-| **⚙ 排除规则、主题与语言** | 独立编辑排除规则，跳过开发缓存、下载临时文件等。界面支持简体中文、英文和跟随系统的浅色或深色主题。 |
+| **⚙ 排除规则、主题与语言** | 支持后缀/路径通配符（如 `*.tmp`、`/src/*.txt`）、通用目录（如 `/target/`、`/a/b/`）与指定绝对路径文件夹三类排除。界面支持双进度条、简体中文、英文和跟随系统的浅色或深色主题。 |
 
 ## 第一次备份
 
@@ -103,7 +103,7 @@
 在 GitHub Release 下载程序和 `SHA256SUMS.txt`，然后在下载目录运行以下命令。把输出和清单中同名文件的校验值逐字比对。发现不一致时，请重新从发布页下载。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\ReFilesForWindows-1.0.5-Setup-win-x64.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\ReFilesForWindows-1.0.6-Setup-win-x64.exe'
 ```
 
 将示例文件名换成实际下载的文件名。校验值用于确认文件与发布清单一致。需要在本机生成安装包时，也可以按下文从源码构建。

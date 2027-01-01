@@ -165,7 +165,6 @@ partial class MainWindow : Window
         Older.Content=T("较早","Older");
         MenuVerifySnapshot.Header=T("检查此时间点完整性","Verify snapshot integrity");
         MenuSnapshotLogs.Header=T("查看异常明细","View issue details");
-        ViewIssues.Content=T("⚠ 查看异常详情","⚠ View Issues");
         Copy.Content=T("复制到…","Copy to…");
         Up.Content=T("↑ 返回上一级","↑ Up");
         Up.ToolTip=T("鼠标回退键或 Alt + ←","Mouse Back button or Alt + ←");
@@ -215,7 +214,6 @@ partial class MainWindow : Window
             Details.Text=activeSource!=null
                 ?T("该文件夹暂无匹配的历史时间点","No matching snapshots for this folder")
                 :"";
-            ViewIssues.Visibility=Visibility.Collapsed;
             return;
         }
         Heading.Text=IsEnglish
@@ -230,7 +228,6 @@ partial class MainWindow : Window
             :T(
                 $"完整备份成功  ·  新增 {s.Copied:N0}  ·  复用 {s.Linked:N0}  ·  写入 {writtenText}{vss}",
                 $"Full backup succeeded  ·  New {s.Copied:N0}  ·  Reused {s.Linked:N0}  ·  Written {writtenText}{vss}");
-        ViewIssues.Visibility=s.Partial?Visibility.Visible:Visibility.Collapsed;
     }
     void RenderBreadcrumb()
     {
@@ -353,24 +350,98 @@ partial class MainWindow : Window
             ProgressTitle.Text=app.Paused
                 ?T($"任务已暂停（{app.ActiveTask??"任务"}）",$"Task paused ({app.ActiveTask??"task"})")
                 :T($"正在执行{app.ActiveTask??"任务"}…",$"Running {app.ActiveTask??"task"}…");
-            ProgressDetail.Text=app.Message;
-            if(app.Paused){
-                TaskProgress.IsIndeterminate=false;
-                TaskProgress.Value=app.ProgressPercent??0;
-                TaskbarProgress.ProgressState=System.Windows.Shell.TaskbarItemProgressState.Paused;
-            }else if(app.ProgressPercent is double pct){
-                TaskProgress.IsIndeterminate=false;
-                TaskProgress.Value=pct;
-                TaskbarProgress.ProgressState=System.Windows.Shell.TaskbarItemProgressState.Normal;
-                TaskbarProgress.ProgressValue=pct/100d;
+            if(app.IsBackupTask){
+                FileProgressPanel.Visibility=Visibility.Visible;
+                FileProgressTitle.Text=T("当前文件","Current file");
+                var dp=app.DetailedProgress;
+                if(dp==null){
+                    ProgressDetail.Text=app.Message;
+                    TaskProgress.IsIndeterminate=!app.Paused;
+                    TaskProgress.Value=0;
+                    FileProgressDetail.Text=T("正在准备…","Preparing…");
+                    FileProgress.IsIndeterminate=false;
+                    FileProgress.Value=0;
+                    TaskbarProgress.ProgressState=app.Paused
+                        ?System.Windows.Shell.TaskbarItemProgressState.Paused
+                        :System.Windows.Shell.TaskbarItemProgressState.Indeterminate;
+                }else if(dp.Scanning){
+                    ProgressDetail.Text=dp.Message;
+                    TaskProgress.IsIndeterminate=!app.Paused;
+                    TaskProgress.Value=0;
+                    FileProgressDetail.Text=string.IsNullOrEmpty(dp.CurrentFile)
+                        ?T("等待开始处理文件…","Waiting to process files…")
+                        :dp.CurrentFile;
+                    FileProgress.IsIndeterminate=false;
+                    FileProgress.Value=0;
+                    TaskbarProgress.ProgressState=app.Paused
+                        ?System.Windows.Shell.TaskbarItemProgressState.Paused
+                        :System.Windows.Shell.TaskbarItemProgressState.Indeterminate;
+                }else if(dp.Finalizing){
+                    ProgressDetail.Text=dp.TotalFiles>0
+                        ?T($"文件进度 {dp.DoneFiles:N0} / {dp.TotalFiles:N0}（100%）",$"Files {dp.DoneFiles:N0} / {dp.TotalFiles:N0} (100%)")
+                        :dp.Message;
+                    TaskProgress.IsIndeterminate=false;
+                    TaskProgress.Value=100;
+                    FileProgressDetail.Text=dp.Message;
+                    FileProgress.IsIndeterminate=!app.Paused;
+                    FileProgress.Value=100;
+                    TaskbarProgress.ProgressState=app.Paused
+                        ?System.Windows.Shell.TaskbarItemProgressState.Paused
+                        :System.Windows.Shell.TaskbarItemProgressState.Normal;
+                    TaskbarProgress.ProgressValue=1d;
+                }else{
+                    double overall=dp.TotalFiles>0?(dp.OverallPercent??0):100;
+                    ProgressDetail.Text=dp.TotalFiles>0
+                        ?T($"文件进度 {dp.DoneFiles:N0} / {dp.TotalFiles:N0}（{overall:F1}%）",$"Files {dp.DoneFiles:N0} / {dp.TotalFiles:N0} ({overall:F1}%)")
+                        :T("共 0 个文件","0 files");
+                    TaskProgress.IsIndeterminate=false;
+                    TaskProgress.Value=overall;
+                    if(app.Paused){
+                        TaskbarProgress.ProgressState=System.Windows.Shell.TaskbarItemProgressState.Paused;
+                    }else{
+                        TaskbarProgress.ProgressState=System.Windows.Shell.TaskbarItemProgressState.Normal;
+                        TaskbarProgress.ProgressValue=overall/100d;
+                    }
+                    if(dp.FilePercent is double fp){
+                        FileProgress.IsIndeterminate=false;
+                        FileProgress.Value=fp;
+                        FileProgressDetail.Text=string.IsNullOrEmpty(dp.CurrentFile)
+                            ?dp.Message
+                            :dp.SpeedMiBps>=0.05
+                                ?$"{fp:F1}% · {dp.SpeedMiBps:F1} MiB/s · {dp.CurrentFile}"
+                                :$"{fp:F1}% · {dp.CurrentFile}";
+                    }else{
+                        FileProgress.IsIndeterminate=false;
+                        FileProgress.Value=0;
+                        FileProgressDetail.Text=string.IsNullOrEmpty(dp.CurrentFile)?dp.Message:dp.CurrentFile;
+                    }
+                }
             }else{
-                TaskProgress.IsIndeterminate=true;
-                TaskbarProgress.ProgressState=System.Windows.Shell.TaskbarItemProgressState.Indeterminate;
+                FileProgressPanel.Visibility=Visibility.Collapsed;
+                FileProgress.IsIndeterminate=false;
+                FileProgress.Value=0;
+                ProgressDetail.Text=app.Message;
+                if(app.Paused){
+                    TaskProgress.IsIndeterminate=false;
+                    TaskProgress.Value=app.ProgressPercent??0;
+                    TaskbarProgress.ProgressState=System.Windows.Shell.TaskbarItemProgressState.Paused;
+                }else if(app.ProgressPercent is double pct){
+                    TaskProgress.IsIndeterminate=false;
+                    TaskProgress.Value=pct;
+                    TaskbarProgress.ProgressState=System.Windows.Shell.TaskbarItemProgressState.Normal;
+                    TaskbarProgress.ProgressValue=pct/100d;
+                }else{
+                    TaskProgress.IsIndeterminate=true;
+                    TaskbarProgress.ProgressState=System.Windows.Shell.TaskbarItemProgressState.Indeterminate;
+                }
             }
         }else{
             ProgressBanner.Visibility=Visibility.Collapsed;
+            FileProgressPanel.Visibility=Visibility.Collapsed;
             TaskProgress.IsIndeterminate=false;
             TaskProgress.Value=0;
+            FileProgress.IsIndeterminate=false;
+            FileProgress.Value=0;
             TaskbarProgress.ProgressState=System.Windows.Shell.TaskbarItemProgressState.None;
         }
         UpdateVssBanner();
