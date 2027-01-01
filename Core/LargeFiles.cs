@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 using static TimeBackup.Storage;
 
 namespace TimeBackup;
@@ -9,7 +10,6 @@ public sealed partial class Engine
 {
     const long Block=64L<<20;
     sealed record Checkpoint(string Source,string Data,long Size,long Position,string Digest);
-    readonly List<string> finished=[];
     DriveInfo? drive;
     long checkedAt=-5000,checkedBytes=-Block;
 
@@ -126,7 +126,6 @@ public sealed partial class Engine
         File.SetLastWriteTimeUtc(data,modified);
         File.SetAttributes(data,FileAttributes.ReadOnly);
         Link(dest,data);
-        cachePath=cache;
         return (digest,key);
     }
 
@@ -144,19 +143,42 @@ public sealed partial class Engine
         }catch{}
     }
 
-    string? cachePath;
-    void FinishCache()
+    void FinishCache(DirectoryIndex catalog,string target,List<(string Key,Entry Item)> finished)
     {
-        if(cachePath==null)return;
+        if(finished.Count==0)return;
+        var refreshed=new List<(string ObjectKey,long Change)>(finished.Count);
         try{
-            using var pin=Open(CheckDir(cachePath),true);
-            foreach(var key in finished){
-                TemporaryTree.Remove(Path.Combine(cachePath,key+".data"));
-                File.Delete(Path.Combine(cachePath,key+".json.bak"));
-                File.Delete(Path.Combine(cachePath,key+".json"));
+            var cache=CheckDir(Path.Combine(target,".resume"));
+            using var pin=Open(cache,true);
+            foreach(var (key,item) in finished){
+                SafeFileHandle? held=null;
+                bool verified=false;
+                try{
+                    // Pin the published link against writes while removing the other link.
+                    // Only advance a stamp that still matches the last full verification.
+                    held=OpenReadAllowDelete(ObjectFile(target,item));
+                    var before=Stat(held);
+                    verified=before.Id==item.Index&&before.Links==2&&catalog.IsVerified(item,before.Change);
+                }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
+                    // Cleanup can still proceed. The next reuse will check the object.
+                }
+                using(held){
+                    TemporaryTree.Remove(Path.Combine(cache,key+".data"),expectedFileId:item.Index);
+                    if(verified){
+                        var after=Stat(held!);
+                        if(after.Id==item.Index&&after.Links==1)
+                            refreshed.Add((item.ObjectKey,after.Change));
+                    }
+                }
+                File.Delete(Path.Combine(cache,key+".json.bak"));
+                File.Delete(Path.Combine(cache,key+".json"));
             }
         }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
             AddWarning(L10n.T("快照已提交，续传缓存未完全清理：","Snapshot committed; resume cache could not be fully cleared: ")+ex.Message);
+        }
+        try{catalog.RecordVerifiedBatch(refreshed);}
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
+            AddWarning(L10n.T("快照已提交，部分大文件将在下次复用时重新校验：","Snapshot committed; some large files will be verified again on reuse: ")+ex.Message);
         }
     }
     void AddWarning(string warning)

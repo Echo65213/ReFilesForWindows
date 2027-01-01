@@ -164,16 +164,46 @@ Check(resumed.ResumedBytes==64L<<20&&complete.Written==(32L<<20)+10,"断点验�
 Check(!Directory.EnumerateFiles(Path.Combine(bp.Target,".resume")).Any(),"断点提交后清理");
 Job().Export(bp,complete,[],Entries(Root(bp,complete.Id),Top(complete)).ToArray(),null);
 Check(File.ReadAllText(At(complete,@"big\sample.bin")+":note")=="large-note","大文件断点续传带附加流");
-Check(Job().Backup(bp).Linked==1,"大文件可验证、可增量复用");
+var bigEntry=ListFolder(bp,complete,["big"],default,0,10).Single(x=>x.Name=="sample.bin");
+using(var bigIdx=new DirectoryIndex(bp.Target))
+using(var bigHandle=Open(ObjectFile(bp.Target,bigEntry))){
+    var bigStat=Stat(bigHandle);
+    Check(bigStat.Links==1&&bigIdx.IsVerified(bigEntry,bigStat.Change),"大文件清理断点硬链接后校验缓存立即有效，次轮复用无需重读");
+}
+var reusedBig=Job().Backup(bp);
+Check(reusedBig.Linked==1&&reusedBig.Written==0,"大文件可验证、可零写入增量复用");
 bp=Configure(Dir("corrupt_repo"),[big],0,0,false) with {Speed=2};
 Interrupt();
 using(var cached=File.OpenWrite(Directory.GetFiles(Path.Combine(bp.Target,".resume"),"*.data").Single()))cached.WriteByte(89);
 var retry=Job();
-Check(retry.Backup(bp).Written==(96L<<20)+10&&retry.ResumedBytes==0,"损坏断点从头重写");
+var retrySnap=retry.Backup(bp);
+Check(retrySnap.Written==(96L<<20)+10&&retry.ResumedBytes==0,"损坏断点从头重写");
+var retryEntry=ListFolder(bp,retrySnap,["big"],default,0,10).Single(x=>x.Name=="sample.bin");
+using(var retryIdx=new DirectoryIndex(bp.Target))
+using(var retryHandle=Open(ObjectFile(bp.Target,retryEntry))){
+    var retryStat=Stat(retryHandle);
+    Check(retryStat.Links==1&&retryIdx.IsVerified(retryEntry,retryStat.Change),"大文件完整重写并清理断点后校验缓存立即有效");
+}
 bp=Configure(Dir("changed_repo"),[big],0,0,false) with {Speed=2};
 Interrupt();
 using(var changed=File.OpenWrite(file))changed.WriteByte(41);
 Check(Job().Backup(bp).Written==(96L<<20)+10,"源发生变化废弃旧断点");
+
+var changedBeforeCleanupPlan=Configure(Dir("changed_before_resume_cleanup"),[big],0,0,false) with {Speed=2};
+var changedBeforeCleanup=Job();
+changedBeforeCleanup.DetailedProgress=state=>{
+    if(!state.Finalizing)return;
+    var data=Directory.GetFiles(Path.Combine(changedBeforeCleanupPlan.Target,".resume"),"*.data").Single();
+    var modified=File.GetLastWriteTimeUtc(data);
+    File.SetAttributes(data,FileAttributes.Normal);
+    using(var altered=File.OpenWrite(data))altered.WriteByte(199);
+    File.SetLastWriteTimeUtc(data,modified);
+    File.SetAttributes(data,FileAttributes.ReadOnly);
+};
+changedBeforeCleanup.Backup(changedBeforeCleanupPlan);
+Check(!Directory.EnumerateFiles(Path.Combine(changedBeforeCleanupPlan.Target,".resume")).Any(),
+    "正文在校验后变化仍可正常清理断点");
+Reject(()=>Job().Backup(changedBeforeCleanupPlan),"清理断点时不得更新已变化正文的校验缓存");
 
 
 // Excel-compatible Open XML fixture. No Office installation or external packages required.

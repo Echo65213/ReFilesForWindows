@@ -310,6 +310,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         int retryBudgetMs=3000;
         catalog.Begin(pending);
         var buckets=new HashSet<string>();
+        var finished=new List<(string Key,Entry Item)>();
         foreach(var src in p.Sources){
             Limit(src.Alias);
             if(shadow==null&&(DirId(CheckDir(src.Path))!=src.Identity||Overlap(src.Path,p.Target)))
@@ -335,7 +336,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
             AddWarning(L10n.T("快照已提交，部分过期文件待清理，下次备份前重试：","Snapshot committed; some expired files could not be removed and will be retried next backup: ")+ex.Message);
         }
-        FinishCache();
+        FinishCache(catalog,p.Target,finished);
         return result;
 
         void Walk(string logicalDir,string parent,string alias,int depth,string srcAlias)
@@ -433,7 +434,6 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
             {
                 string? stagedFile=null;
                 long beforeWritten=written;
-                int beforeFinished=finished.Count;
                 try{
                     FileAttributes attr;
                     try{attr=File.GetAttributes(readPath);}
@@ -501,18 +501,17 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                             if(check.Length!=size||Transfer(check,fileName,null)!=hash)
                                 throw new IOException(L10n.T("备份写入校验失败：","Backup write verification failed: ")+logicalPath);
                         }
-                        if(resumeKey!=null)finished.Add(resumeKey);
                         currentBytes=checked(currentBytes+fileTotal);
                         copied++;
                         var entry=new Entry(fileName,false,size,modified,sourceId,hash,createdInfo.Id,streams.Length==0?null:streams,catalog.Id+"."+objectId);
                         catalog.Put(folderIndex,entry);
                         catalog.RecordVerified(entry,createdInfo.Change);
+                        if(resumeKey!=null)finished.Add((resumeKey,entry));
                         stagedFile=null;
                         return;
                     }
                 }catch(SourceFileException ex){
                     written=beforeWritten;
-                    while(finished.Count>beforeFinished)finished.RemoveAt(finished.Count-1);
                     if(stagedFile!=null&&File.Exists(stagedFile))TemporaryTree.Remove(stagedFile);
                     if(ex.Missing&&!File.Exists(readPath)&&!Directory.Exists(readPath))return;
                     if(ex.Retryable&&attempt<RetryDelaysMs.Length&&retryBudgetMs>0){

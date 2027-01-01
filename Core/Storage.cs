@@ -192,9 +192,14 @@ public static partial class Storage
         return result;
     }
 
-    public static SafeFileHandle Open(string path,bool pin=false)
+    public static SafeFileHandle Open(string path,bool pin=false)=>Open(path,128,pin?3u:7u);
+
+    internal static SafeFileHandle OpenReadAllowDelete(string path)=>
+        Open(path,0x80000000,(uint)(FileShare.Read|FileShare.Delete));
+
+    static SafeFileHandle Open(string path,uint access,uint share)
     {
-        var h=CreateFileW(NativePath(path),128,pin?3u:7u,IntPtr.Zero,3,0x02200000,IntPtr.Zero);
+        var h=CreateFileW(NativePath(path),access,share,IntPtr.Zero,3,0x02200000,IntPtr.Zero);
         if(h.IsInvalid){
             var ex=Error(path);
             h.Dispose();
