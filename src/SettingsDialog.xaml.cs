@@ -31,7 +31,9 @@ partial class SettingsDialog : Window
         Hour.ItemsSource=Enumerable.Range(0,24).Select(i=>$"{i:00}:00");
         Hour.SelectedIndex=p?.Hour??20;
         Login.IsChecked=p?.Login??false;
-        UseVss.IsChecked=p?.UseVss??ShadowSet.IsElevated;
+        bool useVss=p?.UseVss??false;
+        SkipInUse.IsChecked=!useVss;
+        UseVss.IsChecked=useVss;
         if(p!=null){
             Quota.Text=(p.QuotaBytes/1073741824m).ToString("0.########");
             Target.Text=p.Target;
@@ -105,10 +107,9 @@ partial class SettingsDialog : Window
             ThemeDarkBtn.ToolTip=T("深色模式","Dark mode");
             SyncThemeButtons();
             Login.Content=T("开机自动启动","Start automatically at Windows sign-in");
-            UseVss.Content=T("启用 Windows 卷影快照（VSS）","Enable Windows Volume Shadow Copy (VSS)");
-            VssDescription.Text=T(
-                "支持备份正在使用的文件，需要以管理员身份运行。默认关闭；权限不足或快照失败时会报错并停止本轮。",
-                "Back up files currently in use (requires Administrator). Off by default; fails the run if privileges are missing or VSS creation fails.");
+            InUseLabel.Text=T("占用文件","In-use files");
+            SkipInUse.Content=T("跳过被占用文件","Skip in-use files");
+            UseVss.Content=T("启用卷影快照（VSS）","Enable VSS");
             RestartAdminButton.Content=T("以管理员重启","Restart as Admin");
             QuotaNotice.Text=T(
                 "设置上限后，空间不足会从最早的备份开始永久清理；若连一份完整快照也放不下，则停止备份并保留历史。临时写入需额外磁盘空间。",
@@ -170,7 +171,16 @@ partial class SettingsDialog : Window
     }
     void UpdateVssBanner()
     {
-        if(UseVss.IsChecked!=true){VssAdminBanner.Visibility=Visibility.Collapsed;return;}
+        if(UseVss.IsChecked!=true){
+            VssDescription.Text=T(
+                "默认选项，无需管理员权限。遇到被其他程序独占占用的文件时，短暂重试后沿用旧版本或跳过并记入异常日志。",
+                "Default, no administrator privileges needed. Exclusively locked files are retried briefly, then carried forward from history or skipped and logged.");
+            VssAdminBanner.Visibility=Visibility.Collapsed;
+            return;
+        }
+        VssDescription.Text=T(
+            "通过 Windows 卷影快照备份已落盘的占用文件，需要以管理员身份运行；权限不足或快照失败时会报错并停止本轮。",
+            "Back up on-disk in-use files via Windows Volume Shadow Copy (requires Administrator); fails the run if privileges are missing or VSS creation fails.");
         VssAdminBanner.Visibility=Visibility.Visible;
         if(ShadowSet.IsElevated){
             VssAdminBanner.SetResourceReference(Border.BackgroundProperty,"ToastBg");
@@ -184,17 +194,21 @@ partial class SettingsDialog : Window
             VssAdminBanner.SetResourceReference(Border.BackgroundProperty,"WarnBg");
             VssAdminBanner.SetResourceReference(Border.BorderBrushProperty,"WarnBorder");
             VssAdminText.SetResourceReference(TextBlock.ForegroundProperty,"WarnFg");
-            VssAdminText.Text=T("当前未以管理员身份运行，启用 VSS 备份将会报错。","Not running as Administrator. VSS backups will fail until restarted elevated.");
+            VssAdminText.Text=T("当前未以管理员身份运行，启用 VSS 需要以管理员身份重启。","Not running as Administrator. Restart elevated to use VSS.");
             RestartAdminButton.Visibility=Visibility.Visible;
         }
     }
     void VssChanged(object sender,RoutedEventArgs e)=>UpdateVssBanner();
     void RestartAdminClick(object sender,RoutedEventArgs e)
     {
-        if(MessageBox.Show(this,
-            T("将以管理员身份重新启动 ReFilesForWindows（如有未保存的修改请先保存）。是否继续？","Restart ReFilesForWindows as Administrator? (Save any changes first.) Continue?"),
-            T("以管理员身份重启","Restart as Administrator"),MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
-        if(!app.RestartAsAdmin())
+        bool canEnableNow=app.Plan!=null&&!app.IsRestoreOnly;
+        string prompt=canEnableNow
+            ?T("将以管理员身份重新启动 ReFilesForWindows 并启用卷影快照（VSS）（其他未保存修改请先点「保存设置」）。是否继续？",
+               "Restart ReFilesForWindows as Administrator and enable VSS? (Save any other changes first.) Continue?")
+            :T("将以管理员身份重新启动 ReFilesForWindows，重启后请在「设置」中完成配置并保存。是否继续？",
+               "Restart ReFilesForWindows as Administrator? Finish configuring and save in Settings after restart. Continue?");
+        if(MessageBox.Show(this,prompt,T("以管理员身份重启","Restart as Administrator"),MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        if(!app.RestartAsAdmin(enableVss:canEnableNow&&!app.Plan!.UseVss))
             MessageBox.Show(this,T("已取消管理员权限授权。","Administrator elevation was cancelled."),T("提示","Notice"),MessageBoxButton.OK,MessageBoxImage.Information);
     }
     void UpdateExcludesSummary()
@@ -380,6 +394,14 @@ partial class SettingsDialog : Window
                 }
             }
             app.Apply(p);
+            if(p.UseVss&&!ShadowSet.IsElevated&&
+                MessageBox.Show(this,
+                    T("设置已保存。启用卷影快照（VSS）需要以管理员身份运行，是否立即以管理员重启？",
+                      "Settings saved. Volume Shadow Copy (VSS) requires Administrator privileges. Restart as Administrator now?"),
+                    T("以管理员身份重启","Restart as Administrator"),MessageBoxButton.YesNo,MessageBoxImage.Question)==MessageBoxResult.Yes){
+                if(!app.RestartAsAdmin())
+                    MessageBox.Show(this,T("已取消管理员权限授权。","Administrator elevation was cancelled."),T("提示","Notice"),MessageBoxButton.OK,MessageBoxImage.Information);
+            }
             DialogResult=true;
         }catch(Exception ex){MessageBox.Show(this,ex.Message,T("无法保存设置","Cannot Save Settings"));}
     }

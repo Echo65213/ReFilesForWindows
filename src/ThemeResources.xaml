@@ -215,6 +215,51 @@
   </Setter>
  </Style>
 
+ <!-- Global themed RadioButton -->
+ <Style TargetType="RadioButton">
+  <Setter Property="Background" Value="Transparent"/>
+  <Setter Property="Foreground" Value="{DynamicResource FgPrimary}"/>
+  <Setter Property="Cursor" Value="Hand"/>
+  <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+  <Setter Property="VerticalContentAlignment" Value="Center"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="RadioButton">
+     <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+      <Grid HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+       <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="*"/>
+       </Grid.ColumnDefinitions>
+       <Border x:Name="circle" Width="16" Height="16" CornerRadius="8"
+               Background="{DynamicResource BgInput}" BorderBrush="{DynamicResource BorderControl}" BorderThickness="1.3"
+               VerticalAlignment="Center" SnapsToDevicePixels="True">
+        <Ellipse x:Name="dot" Visibility="Collapsed" Width="6" Height="6" Fill="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+       </Border>
+       <ContentPresenter x:Name="content" Grid.Column="1" Margin="7,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+      </Grid>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="Content" Value="{x:Null}">
+       <Setter TargetName="content" Property="Margin" Value="0"/>
+      </Trigger>
+      <Trigger Property="IsMouseOver" Value="True">
+       <Setter TargetName="circle" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+      </Trigger>
+      <Trigger Property="IsChecked" Value="True">
+       <Setter TargetName="circle" Property="Background" Value="{DynamicResource AccentBrush}"/>
+       <Setter TargetName="circle" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+       <Setter TargetName="dot" Property="Visibility" Value="Visible"/>
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+       <Setter Property="Opacity" Value=".45"/>
+      </Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+
  <!-- Global themed ContextMenu & MenuItem -->
  <Style TargetType="ContextMenu">
   <Setter Property="Background" Value="{DynamicResource ContextMenuBg}"/>

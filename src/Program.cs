@@ -46,8 +46,6 @@ sealed partial class Program : Application
     string? configError;
     static string Settings=>Path.Combine(Home,"settings-v3.json");
     static string PauseFile=>Path.Combine(Home,"paused-v3");
-    static string VssTipDismissFile=>Path.Combine(Home,"vss-tip-dismissed-v3");
-    public bool VssTipDismissed {get;private set;}
     public string? PendingNotice {get;set;}
     const string RunKeyPath=@"Software\Microsoft\Windows\CurrentVersion\Run";
     const string RunValueName="ReFilesForWindows";
@@ -108,7 +106,6 @@ sealed partial class Program : Application
     {
         L10n.Load(Home);
         ThemeManager.Initialize(Home);
-        VssTipDismissed=File.Exists(VssTipDismissFile);
         _=Task.Run(Engine.CleanPreviews);
         L10n.LanguageChanged+=OnLanguageChanged;
         var menu=new Forms.ContextMenuStrip();
@@ -153,20 +150,9 @@ sealed partial class Program : Application
                 }
                 if(Plan.Login&&!IsRestoreOnly)TrySyncStartup(true,Plan.UseVss);
                 Schedule();
-            }else if(enableVss&&ShadowSet.IsElevated){
-                PendingNotice=T("已以管理员身份运行，前往「设置」即可默认启用卷影快照（VSS）","Running as Administrator; VSS will be pre-enabled when you open Settings");
             }
         }catch(Exception e){Plan=null;configError=e.Message;background=false;}
         if(!background)ShowWindow();
-    }
-    public void DismissVssTip()
-    {
-        VssTipDismissed=true;
-        try{
-            Directory.CreateDirectory(Home);
-            File.WriteAllText(VssTipDismissFile,"1");
-        }catch{}
-        Changed?.Invoke();
     }
     static int RunSchtasks(params string[] arguments)
     {

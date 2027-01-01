@@ -259,47 +259,26 @@ partial class MainWindow : Window
     void UpdateVssBanner()
     {
         bool showBusy=app.Busy&&(busyVisuals||app.Paused);
-        if(showBusy||ShadowSet.IsElevated||ToastBanner.Visibility==Visibility.Visible||app.IsRestoreOnly){
-            VssBanner.Visibility=Visibility.Collapsed;
-            return;
-        }
         bool vssEnabled=app.Plan is {UseVss:true};
-        if(vssEnabled){
-            VssBanner.SetResourceReference(Border.BackgroundProperty,"WarnBg");
-            VssBanner.SetResourceReference(Border.BorderBrushProperty,"WarnBorder");
-            VssBannerText.SetResourceReference(TextBlock.ForegroundProperty,"WarnFg");
-            VssBannerText.Text=T(
-                "当前计划已启用卷影快照（VSS），但程序未以管理员身份运行，备份将会报错。",
-                "VSS is enabled in your plan, but the app is not running as Administrator—backups will fail.");
-            VssBannerAction.Content=T("立即以管理员重启","Restart as Admin");
-            VssBannerDismiss.Visibility=Visibility.Collapsed;
-            VssBanner.Visibility=Visibility.Visible;
-            return;
-        }
-        if(app.VssTipDismissed){
+        if(!vssEnabled||showBusy||ToastBanner.Visibility==Visibility.Visible||app.IsRestoreOnly||ShadowSet.IsElevated){
             VssBanner.Visibility=Visibility.Collapsed;
             return;
         }
-        VssBanner.SetResourceReference(Border.BackgroundProperty,"ProgressBg");
-        VssBanner.SetResourceReference(Border.BorderBrushProperty,"ProgressBorder");
-        VssBannerText.SetResourceReference(TextBlock.ForegroundProperty,"ProgressTitleFg");
-        VssBannerDismiss.SetResourceReference(Control.ForegroundProperty,"ProgressDetailFg");
+        VssBanner.SetResourceReference(Border.BackgroundProperty,"WarnBg");
+        VssBanner.SetResourceReference(Border.BorderBrushProperty,"WarnBorder");
+        VssBannerText.SetResourceReference(TextBlock.ForegroundProperty,"WarnFg");
         VssBannerText.Text=T(
-            "开启卷影快照（VSS）可备份正在使用的文件（需管理员权限；开启自启后以后开机免弹窗）。",
-            "Enable Volume Shadow Copy (VSS) to back up in-use files (requires Admin; auto-start runs elevated without UAC prompts).");
-        VssBannerAction.Content=T("以管理员重启并开启","Restart as Admin & Enable");
-        VssBannerDismiss.Content=T("暂不需要","Not now");
-        VssBannerDismiss.Visibility=Visibility.Visible;
+            "当前计划已启用卷影快照（VSS），但程序未以管理员身份运行，备份将会报错。",
+            "VSS is enabled in your plan, but the app is not running as Administrator—backups will fail.");
+        VssBannerAction.Content=T("立即以管理员重启","Restart as Admin");
         VssBanner.Visibility=Visibility.Visible;
     }
     void VssBannerActionClick(object sender,RoutedEventArgs e)
     {
         if(app.Busy)return;
-        bool enableVss=app.Plan is not {UseVss:true};
-        if(!app.RestartAsAdmin(enableVss))
+        if(!app.RestartAsAdmin())
             MessageBox.Show(this,T("已取消管理员权限授权。","Administrator elevation was cancelled."),T("提示","Notice"),MessageBoxButton.OK,MessageBoxImage.Information);
     }
-    void VssBannerDismissClick(object sender,RoutedEventArgs e)=>app.DismissVssTip();
     void Refresh()
     {
         if(app.Busy){
