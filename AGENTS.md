@@ -1,6 +1,6 @@
 # ReFilesForWindows 项目协作指南
 
-适用于工程根目录及子目录。基线为 `v1.0.5`（`42ed081`）。后续改动以当前工作树、构建脚本和测试为准，历史说明见 [CHANGELOG](CHANGELOG.md)。
+适用于工程根目录及子目录。本文按 `v1.0.6` 的代码核对。后续改动以当前工作树、构建脚本和测试为准，版本记录见 [CHANGELOG](CHANGELOG.md)。
 
 ## 开始工作
 
@@ -14,19 +14,28 @@
 | 任务 | 先看这些入口 |
 | --- | --- |
 | 启动、托盘、调度、暂停、取消、任务反馈 | `src/Program.cs` 中的 `Main`、`Start`、`Apply`、`Schedule`、`Execute` |
-| 计划、来源身份、排除和仓库锁 | `src/SettingsDialog.xaml.cs`、`src/ExcludesDialog.xaml.cs` → `Core/Storage.cs` 的 `Configure`、`SameSource`、`ExcludeMatcher`、`WriterLock` |
-| 扫描、复用、续传、附加流、卷影快照 | `Core/Engine.cs` 的 `Backup`，配合 `Core/LargeFiles.cs`、`Core/NamedStreams.cs`、`Core/ShadowSet.cs` |
+| 备份计划、来源身份与仓库锁 | `src/SettingsDialog.xaml.cs` → `Core/Storage.cs` 的 `Configure`、`SameSource`、`WriterLock` |
+| 排除规则 | `src/SettingsDialog.xaml.cs`、`src/ExcludesDialog.xaml.cs` → `Core/Storage.cs` 的规则校验与 `ExcludeMatcher` |
+| 扫描、复用、续传、附加流、卷影快照 | `Core/Engine.cs` 的 `BackupCore`，配合 `Core/LargeFiles.cs`、`Core/NamedStreams.cs`、`Core/ShadowSet.cs` |
+| 备份进度与任务栏 | `Core/Engine.cs` 的 `EmitProgress` → `src/Program.cs` 的 `Execute` → `src/MainWindow.xaml.cs` 中读取 `DetailedProgress` 的界面逻辑 |
 | 索引、快照重放、配额、暂存和迁移 | `Core/DirectoryIndex.cs`、`Core/Retention.cs`、`Core/TemporaryTree.cs`、`Core/Migration.cs` |
+| 仅恢复模式 | 主窗口和设置窗口的 `RestoreFromDriveClick` → `Core/Storage.cs` 的 `OpenExisting`、`HistorySources`，以及 `src/Program.cs` 的 `IsRestoreOnly` |
 | 来源、时间轴、目录和全局搜索 | `src/MainWindow.xaml.cs`、`src/SearchDialog.xaml.cs` → `Core/HistorySearch.cs`、`Core/DirectoryIndex.cs`、`Engine.ListFolder` |
 | 打开、复制、完整性检查 | 主窗口、搜索窗口和 `src/LogWindow.xaml.cs` → `Core/Preview.cs`、`Engine.Export` |
 | 主题、滚动、语言和内置帮助 | `src/ThemeManager.cs`、`src/ThemeResources.xaml`、`src/SmoothScroll.cs`、`Core/Localization.cs`、`src/HelpWindow.xaml.cs` |
 
 `Engine` 和 `DirectoryIndex` 都有跨文件的 `partial` 实现。改公共行为先查全部调用方，尤其是正常写入、故障重放、迁移重建这三条路径。
 
+## 排除规则
+
+- 三类规则分开编辑。文件名、后缀和通用目录规则存入 `Plan.Excludes`，指定文件夹的规范化绝对路径存入 `Plan.ExcludedFolders`。`Excludes == null` 使用 `DefaultExcludes`，空数组保留用户主动清空的结果。当前默认列表不包含 `/target/` 与 `/out/`。
+- 单段规则按名称匹配。多段规则从逻辑路径末尾逐段匹配，前导斜杠不代表备份来源根。例如 `/src/*.txt` 也会匹配更深层 `src` 目录直属的 `.txt` 文件。指定文件夹按绝对路径比较，命中目录时跳过整棵子树。
+- 编辑和保存规则时复用 `ValidateFileExclude`、`ValidateDirNameExclude`、`NormalizeExcludedFolders`。保留对 `**`、空路径段、`.`、`..` 和可排除全部内容的规则的提示或拦截。修改匹配行为时核对 `IsExcluded` 与预编译 `ExcludeMatcher` 的一致性。
+
 ## 备份写入顺序与失败边界
 
-- 入口校验本地 NTFS、路径隔离、目录身份和仓库标识。持有目标目录句柄与写锁，复核来源身份。来源根、目标及仓库内部路径继续拒绝重解析点。VSS 默认关闭，启用时需管理员，创建失败要明确报告。保留 COM 线程归属、超时和快照释放。
-- `Backup` 先执行 `Recover`、建立暂存目录并执行 `Collect`。配额大于零时 `PrecheckDir` 预估来源正文下限，最终用量还要看对象、命名流、索引和日志。预检和 `Walk` 共用一轮的 `ExcludeMatcher` 和 VSS 映射。排除规则沿用 `DefaultExcludes`，区分默认填充和主动清空。
+- 入口校验本地 NTFS、路径隔离、目录身份和仓库标识。持有目标目录句柄与写锁，复核来源身份。来源根、目标及仓库内部路径继续拒绝重解析点。`Plan.UseVss` 默认为 `false`，以管理员身份首次配置时界面默认勾选。使用 VSS 需管理员权限，创建失败要明确报告。保留 COM 线程归属、超时和快照释放。
+- `BackupCore` 建立暂存区并执行 `Recover` 和 `Collect`。每轮都会先用 `PrecheckDir` 遍历来源，统计未排除文件数，再用 `Walk` 正式扫描。配额大于零时，同一次预扫描估算来源正文大小下限，最终用量仍取决于对象、命名流、索引和日志。预扫描保留暂停与取消检查，且和 `Walk` 共用 `ExcludeMatcher`，以原始逻辑路径匹配规则，用 VSS 映射路径读取文件系统。
 - **来源内部链接目录**先匹配排除规则。未排除的目录联接、目录符号链接等重解析点在预检与正式遍历时均静默跳过，不进入外部目标、不增加 `skipped` 也不记为异常（`Localization.cs` 保留历史「不支持的链接目录」英文映射）。文件重解析点走单文件处理。不能把普通目录读取失败一律当成可跳过的链接。
 - `BackupFile` 对可重试问题分批处理，重试等待预算由本轮共享。区分确认删除与暂时无法读取。可隔离的文件异常有旧版本则沿用，无旧版本则跳过并写异常明细。仓库损坏、目标 I/O 错误、配额不足不能降为单文件警告。
 - 增量单位为整个文件。正文与 NTFS 命名流都参与内容判断和校验。复用不可变历史对象前核对身份和状态。`verified` 也缓存小文件的校验结果，结合备份对象 ChangeTime 和 7–28 天复核时间使用。保留流式 I/O、池化缓冲、限速、暂停和取消检查。大文件断点以 64 MiB 为检查点间隔，续传先验证前缀，未提交断点不可出现在时间轴。
@@ -40,6 +49,12 @@
 - `MigrateCore` 要求独立空 NTFS 目录，先对原库调用 `Recover`，没有备份流程中的 `Collect`。复制仍被引用的对象，包括物理上存放在已淘汰时间点目录中的对象。重映射文件身份、重写日志摘要、重建并核对目标索引。
 - 迁移发布依次移动 `versions`、`database`，最后移动 `repository.json`。失败回退须核对本轮已移动目录的身份，保留并发出现的其他文件。成功后才切换计划，不删除原仓库。
 
+## 仅恢复模式
+
+- 「从备份盘恢复…」调用 `Storage.OpenExisting`。它验证本地 NTFS、`repository.json` 和目录身份，并返回来源为空、无定时计划、不开启自启的 `Plan`。保持 `Configure` 对普通备份计划至少一个来源的要求。
+- `Program.IsRestoreOnly` 以计划存在且来源为空为准。此模式支持历史浏览、全局搜索、校验、预览与复制。主窗口、托盘、定时和唤醒不得触发备份，`BackupCore` 也在获取写锁之前拒绝空来源。添加来源并应用设置后可继续备份。
+- 正常浏览使用仓库索引。`History` 和 `Issues` 可在索引缺失或存在待发布标记时持写锁执行重放，`HistorySources` 也可能升级旧索引。以仅恢复模式挂载时同样要考虑这些写入，并保留相应的日志、标记和身份校验。
+
 ## 时间轴、搜索和取回
 
 - `Storage.SameSource` 按非空身份相同或路径忽略大小写相同匹配来源。它用于历史关联，不能代替写入前的目录身份校验。移出计划只停止后续备份。保留未首备来源、停备来源和隐藏停备选项。
@@ -51,7 +66,8 @@
 
 ## 后台进程与界面
 
-- 主窗口关闭后托盘继续运行。手动和定时任务共用 `Program.Execute` 的互斥、暂停、取消、进度和收尾。`Schedule` 在无计划、手动模式、暂停或忙碌时不安排定时器。每日计划用本地时间，失败退避为 5、15、60 分钟。唤醒时已错过的任务延后 30 秒。
+- 主窗口关闭后托盘继续运行。手动和定时任务共用 `Program.Execute` 的互斥、暂停、取消、进度和收尾。`Schedule` 在无计划、仅恢复、手动模式、暂停或忙碌时不安排定时器。每日计划用本地时间，失败退避为 5、15、60 分钟。唤醒时已错过的任务延后 30 秒。
+- 备份总进度按文件数显示，已处理数包括新复制、复用、沿用旧版本和因文件异常跳过的项。当前文件进度单独显示文件名、百分比与速度。任务栏同步总进度，预扫描使用不确定状态。保留 `EngineProgress.Scanning` 与 `Finalizing`，文件计数到 100% 后仍须等待快照提交成功才能报告备份完成。
 - `Apply` 先保存计划并调度，再同步登录自启。同步失败应说明设置已保存。`SyncStartup` 通常使用当前用户 Run 项和 `--tray`。开启自启及 VSS 且已经提权时，改用 `schtasks.exe` 注册 `ReFilesForWindows` 高权限登录任务。调整时检查普通与提权模式切换、关闭自启、卸载及权限不足时的残留。
 - `%LOCALAPPDATA%\TimeBackup` 存放 `settings-v3.json`、`runs-v3.jsonl`、`paused-v3`、`language-v3`、`theme-v3`、`vss-tip-dismissed-v3`、`source-order-v1.json`。本机运行记录与仓库快照异常分开维护。预览位于 `%TEMP%\ReFilesForWindows-Preview`。不要提交配置、私有路径、日志、数据库或打包产物。
 - 用户文案使用 `L10n.T` 和现有语言切换机制，异常类型同步检查英文映射。共用样式优先放入 `ThemeResources.xaml`。检查浅色、深色、跟随系统、英文长文本、空提示命中测试、像素滚动和大列表虚拟化。关闭窗口释放绑定和事件订阅，保留 `TrimMemoryIfBackground` 的触发条件。大批量 I/O 不进入 UI 线程。
@@ -69,8 +85,10 @@ dotnet tests/bin/Release/net10.0-windows/Tests.dll
 
 | 改动范围 | 至少核对 |
 | --- | --- |
-| 扫描和预检 | 来源根联接被拒绝，内部联接跳过并记异常，正常文件仍可取回。覆盖有无配额、排除规则和锁定文件 |
+| 扫描和预检 | 来源根联接被拒绝，内部联接静默跳过且不产生异常或时间轴假变化。覆盖有无配额、三类排除规则、锁定文件及正常文件取回 |
+| 双进度 | 核对预扫描、处理、提交、暂停和取消。排除项不计入总数，任务栏跟随总进度，处理到 100% 时仍区分提交状态 |
 | 存储和淘汰 | 取消后旧版本可读，断点损坏能重写，共享对象未提前删除，重放后逐来源时间轴和异常一致 |
+| 仅恢复 | 无效仓库和身份不匹配时拒绝打开。空来源无法启动备份，历史仍可浏览、搜索、校验和取回，缺失索引可安全重建 |
 | 迁移 | 新库可重建和取回，旧库仍可读，失败不切换计划，不误删并发写入的文件 |
 | 搜索和预览 | 同名跨路径、内容回退、仅命名流变化、跨页定位、停备来源、受限扩展名、预览清理 |
 | 托盘和界面 | 切换来源时慢查询晚返回、关闭重开、暂停恢复、语言主题切换、定时与手动反馈 |
@@ -83,7 +101,7 @@ dotnet tests/bin/Release/net10.0-windows/Tests.dll
 
 ### 1. 同步版本号与文档
 
-以下文件需统一更新为目标版本号 `<ver>`（如 `1.0.6`）：
+同步以下位置的目标版本号或发布说明：
 
 1. `src/TimeBackup.csproj`：`<Version>`
 2. `build.ps1`：默认 `$version`
@@ -101,8 +119,8 @@ dotnet tests/bin/Release/net10.0-windows/Tests.dll
 
 ### 3. 本地测试与打包
 
-1. 清理 `artifacts/` 中旧版本 EXE（先确认没有正在运行的旧产物）。
-2. 运行 `./build.ps1 -Test -Installer`，确认构建 0 警告/错误、回归测试全部通过，且 `artifacts/` 仅生成当次版本的 `ReFilesForWindows-<ver>-免安装版.exe` 与 `ReFilesForWindows-<ver>-安装版.exe`。
+1. 确认本次要生成或覆盖的产物没有运行。已有旧版本可保留。
+2. 运行 `./build.ps1 -Test -Installer`，确认构建和回归测试通过，并核对 `artifacts/` 中本次版本的 `ReFilesForWindows-<ver>-免安装版.exe` 与 `ReFilesForWindows-<ver>-安装版.exe`。
 
 ### 4. 提交、打标签与推送
 
@@ -118,18 +136,13 @@ git push origin refs/tags/v<ver>
 
 ### 5. 若 `Release` 工作流失败，修复并重新触发
 
-修复并提交新 commit 到 `main` 后，必须把本地和远端的 `v<ver>` 标签同步指向最新 `HEAD`。远端已存在同名旧标签时，直接 `git push origin refs/tags/v<ver>` 会被拒绝；若此前已建出残缺/草稿 Release，需先在 GitHub 删除该 Release 再重推标签（避免 `gh release create` 冲突）。推荐先删远端旧标签再推新标签，确保 100% 重新触发 `push` tag 事件：
-
-```powershell
-git tag -f v<ver> HEAD
-git push origin main
-git push origin :refs/tags/v<ver>
-git push origin refs/tags/v<ver>
-```
+- 先核对失败步骤、运行对应的提交 SHA，以及同名 Release 是否存在、是否公开、附件是否齐全。
+- 同一提交上的临时失败，可在确认没有同名 Release 冲突后重跑失败的工作流。需要变更源码或构建脚本时，重跑旧标签仍会构建该标签原来的提交。
+- 保留已公开的标签和附件。已有公开版本需要更正时，按新版本发布。若未公开的发布确需移动标签、删除残缺 Release 或替换附件，先取得具体授权。
 
 ### 6. 发布后验收
 
-不要在推送后立刻宣告发布成功。等待 GitHub Actions 运行结束（通常约 2–3 分钟），核对以下全部通过后再交付：
+等待 GitHub Actions 运行结束，核对以下项目后再宣告发布成功：
 
 - `Release` 工作流（对应 `v<ver>` 最新提交 SHA）与 `Windows` 工作流均为 `completed / success`。
 - GitHub `releases/tag/v<ver>` 已公开（非 Draft），且完整包含 3 个附件：`ReFilesForWindows-<ver>-Setup-win-x64.exe`、`ReFilesForWindows-<ver>-Portable-win-x64.exe`、`SHA256SUMS.txt`。
