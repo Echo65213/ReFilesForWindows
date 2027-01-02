@@ -59,7 +59,7 @@
    <Button x:Name="HelpButton" Click="HelpClick" Padding="12,7" Margin="0,0,7,0">
     <TextBlock x:Name="HelpButtonText" Text="使用帮助" VerticalAlignment="Center"/>
    </Button>
-   <Button x:Name="LogsButton" Click="LogsClick" Content="异常日志"/>
+   <Button x:Name="LogsButton" Click="LogsClick" Content="备份日志"/>
    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,12,0">
     <Ellipse x:Name="ModeDot" Width="7" Height="7" Fill="#198754" Margin="0,0,7,0" VerticalAlignment="Center"/>
     <TextBlock x:Name="Mode" Foreground="{DynamicResource FgSecondary}" FontSize="13" VerticalAlignment="Center"/>

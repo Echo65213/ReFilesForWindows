@@ -154,7 +154,7 @@ partial class MainWindow : Window
         HelpButtonText.Text=T("使用帮助","Help");
         HelpButton.ToolTip=T("使用帮助 (F1)","Help (F1)");
         AutomationProperties.SetName(HelpButton,T("使用帮助","Help"));
-        LogsButton.Content=T("异常日志","Logs");
+        LogsButton.Content=T("备份日志","Backup Logs");
         LogsButton.ToolTip=T("查看备份任务日志、异常明细与完整性校验","View backup run logs, skipped-file details, and integrity verification");
         CancelTask.Content=T("取消任务","Cancel");
         FoldersTitle.Text=T("备份文件夹","Backup Folders");

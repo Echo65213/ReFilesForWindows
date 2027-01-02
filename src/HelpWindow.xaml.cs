@@ -101,9 +101,9 @@ partial class HelpWindow : Window
                 (T("自动启动和定时备份","Auto-start and scheduled runs"),
                  T("勾选「开机自动启动」后，登录 Windows 时程序会进入托盘。如果同时启用了 VSS 且当前为管理员身份，程序会自动注册高权限登录任务，之后开机无需再次点击 UAC 弹窗即可直接进行 VSS 定时备份。「仅手动」不会定时执行。",
                    "Enable \"Start automatically at Windows sign-in\" to launch directly into the system tray. When VSS is also enabled while running as Administrator, ReFilesForWindows registers an elevated Windows logon task so future sign-ins run VSS schedules automatically without UAC prompts. \"Manual only\" disables automatic runs.")),
-                (T("暂停、继续、异常日志和退出","Pause, resume, logs, and exit"),
-                 T("关闭主窗口后，程序仍在托盘运行。右键托盘图标可以暂停、继续、查看异常日志或退出。退出后定时任务会停止。手动备份完成会提示结果；定时备份完全成功时保持安静，若出现部分文件未更新或整轮失败会通过托盘通知提醒。",
-                   "Closing the window minimizes ReFilesForWindows to the tray. Right-click the tray icon to Pause, Resume, open Logs & Issues, or Exit. Manual backups show completion feedback; scheduled backups stay silent on full success and alert you via tray notifications on partial updates or failures.")),
+                (T("暂停、继续、备份日志和退出","Pause, resume, logs, and exit"),
+                 T("关闭主窗口后，程序仍在托盘运行。右键托盘图标可以暂停、继续、查看备份日志或退出。退出后定时任务会停止。手动备份完成会提示结果；定时备份完全成功时保持安静，若出现部分文件未更新或整轮失败会通过托盘通知提醒。",
+                   "Closing the window minimizes ReFilesForWindows to the tray. Right-click the tray icon to Pause, Resume, open Backup Logs, or Exit. Manual backups show completion feedback; scheduled backups stay silent on full success and alert you via tray notifications on partial updates or failures.")),
                 (T("选择性能模式","Choose a performance mode"),
                  T("日常办公可选「智能」，空闲时会提高速度。磁盘繁忙时选「轻量」，首次备份且电脑空闲时可选「高速」。每轮仍需扫描来源目录。",
                    "Use Smart for everyday work (faster when idle), Light when disk activity is heavy, or Fast for an initial backup when the PC is idle."))
@@ -120,11 +120,11 @@ partial class HelpWindow : Window
                  T("0 表示不限。累计超限时，程序会从最早的时间点开始永久清理。若最新一份完整备份也放不下，本轮会失败并保留历史。临时写入仍需额外磁盘空间。",
                    "Set 0 for unlimited storage. Once the cap is exceeded, the oldest snapshots are permanently pruned. If even the latest snapshot cannot fit, the run stops and preserves existing history. Temporary staging requires extra free disk space.")),
                 (T("检查完整性","Integrity verification"),
-                 T("在右侧时间轴上右键任意记录选择「检查此时间点完整性」，或在「异常日志」窗口中点击「校验选中时间点」，可逐个核对索引和全部历史文件 SHA-256。备份以明文保存，请保护好备份磁盘，重要数据建议另留独立副本。",
-                   "Right-click any snapshot in the Timeline and select \"Verify snapshot integrity\", or click \"Verify Snapshot\" in Logs & Issues, to verify the index and SHA-256 checksums of all stored files. Backups are stored unencrypted; protect the backup drive and keep an extra off-site copy of critical data.")),
+                 T("在右侧时间轴上右键任意记录选择「检查此时间点完整性」，或打开「备份日志」后点击「校验选中时间点」，可逐个核对索引和全部历史文件 SHA-256。备份以明文保存，请保护好备份磁盘，重要数据建议另留独立副本。",
+                   "Right-click any snapshot in the Timeline and select \"Verify snapshot integrity\", or click \"Verify Snapshot\" in Backup Logs, to verify the index and SHA-256 checksums of all stored files. Backups are stored unencrypted; protect the backup drive and keep an extra off-site copy of critical data.")),
                 (T("文件被占用、异常日志与 VSS","Locked files, issue logs, and VSS"),
-                 T("默认选择「跳过被占用文件」，无需管理员权限：单个文件被独占占用、权限不足或持续写入时，程序会自动短暂重试；仍无法读取时，已有历史版本的文件会沿用上次有效版本（绝不会误判为删除，也不会被配额清理误删），没有历史版本的新文件会跳过并记录。若目录无法读取、历史对象损坏或目标盘异常，整轮仍会停止以防漏备。时间轴绿点表示完整成功，橙点表示部分文件未更新，可在主窗口点击「异常日志」查看明细（备份盘断开时仍可查看本机失败日志）。如需备份正在使用的文件，可在设置右侧「占用文件」切换为「启用卷影快照（VSS）」，按提示以管理员身份重启即可。",
-                   "By default, \"Skip in-use files\" is selected and requires no Administrator privileges: if an individual file is exclusively locked, unreadable, or continuously changing, ReFilesForWindows briefly retries and then isolates it—previously backed-up files carry forward their last valid version (never misclassified as deleted or prematurely pruned), while brand-new unreadable files are skipped and logged. Unreadable folders, corrupted historical objects, or destination errors still abort the round to prevent silent omissions. Green dots indicate full success and orange dots indicate partial updates; open Logs & Issues to inspect details (local failure logs remain readable even when the backup drive is offline). To back up in-use files, switch \"In-use files\" in Settings to \"Enable VSS\" and restart as Administrator when prompted."))
+                 T("默认选择「跳过被占用文件」，无需管理员权限：单个文件被独占占用、权限不足或持续写入时，程序会自动短暂重试；仍无法读取时，已有历史版本的文件会沿用上次有效版本（绝不会误判为删除，也不会被配额清理误删），没有历史版本的新文件会跳过并记录。若目录无法读取、历史对象损坏或目标盘异常，整轮仍会停止以防漏备。时间轴绿点表示完整成功，橙点表示部分文件未更新，可在主窗口点击「备份日志」查看明细（备份盘断开时仍可查看本机失败日志）。如需备份正在使用的文件，可在设置右侧「占用文件」切换为「启用卷影快照（VSS）」，按提示以管理员身份重启即可。",
+                   "By default, \"Skip in-use files\" is selected and requires no Administrator privileges: if an individual file is exclusively locked, unreadable, or continuously changing, ReFilesForWindows briefly retries and then isolates it—previously backed-up files carry forward their last valid version (never misclassified as deleted or prematurely pruned), while brand-new unreadable files are skipped and logged. Unreadable folders, corrupted historical objects, or destination errors still abort the round to prevent silent omissions. Green dots indicate full success and orange dots indicate partial updates; open Backup Logs to inspect details (local failure logs remain readable even when the backup drive is offline). To back up in-use files, switch \"In-use files\" in Settings to \"Enable VSS\" and restart as Administrator when prompted."))
             ]);
 
         AddTopic(

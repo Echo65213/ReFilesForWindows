@@ -179,7 +179,7 @@ sealed partial class Program : Application
             openItem.Text=T("打开 ReFilesForWindows","Open ReFilesForWindows");
             backupItem.Enabled=!Busy&&!Paused&&Plan!=null&&!IsRestoreOnly;
             backupItem.Text=Busy?T($"正在执行{ActiveTask??"任务"}…",$"Running {ActiveTask??"task"}…"):T("立即备份","Back Up Now");
-            logsItem.Text=T("异常日志","Logs & Issues");
+            logsItem.Text=T("备份日志","Backup Logs");
             pauseItem.Text=Paused?T("继续任务","Resume"):T("暂停任务","Pause");
             settingsItem.Text=T("设置","Settings");
             settingsItem.Enabled=!Busy;
@@ -205,10 +205,12 @@ sealed partial class Program : Application
                     PendingNotice=T("已以管理员身份启用卷影快照（VSS）","Windows Volume Shadow Copy (VSS) enabled with Administrator privileges");
                 }
                 if(Plan.Login&&!IsRestoreOnly){
-                    try{SyncStartup(true,Plan.UseVss);}
+                    string? warning;
+                    try{warning=SyncStartup(true,Plan.UseVss,onLaunch:true);}
                     catch(Exception ex){
-                        tray.ShowBalloonTip(5000,"ReFilesForWindows",T("登录自启设置失败：","Startup configuration failed: ")+ex.Message,Forms.ToolTipIcon.Warning);
+                        warning=T("登录自启设置失败：","Startup configuration failed: ")+ex.Message;
                     }
+                    if(warning!=null)tray.ShowBalloonTip(5000,"ReFilesForWindows",warning,Forms.ToolTipIcon.Warning);
                 }
                 Schedule();
             }
@@ -317,28 +319,36 @@ sealed partial class Program : Application
         }
         return false;
     }
-    static void SyncStartup(bool enabled,bool useVss)
+    static string? SyncStartup(bool enabled,bool useVss,bool onLaunch=false)
     {
-        if(string.IsNullOrWhiteSpace(Environment.ProcessPath))return;
+        if(string.IsNullOrWhiteSpace(Environment.ProcessPath))return null;
         string expected="\""+Environment.ProcessPath+"\" --tray";
         using var key=Registry.CurrentUser.CreateSubKey(RunKeyPath);
         if(key.GetValue(LegacyRunValueName)!=null)key.DeleteValue(LegacyRunValueName,false);
-        if(!enabled){
-            if(key.GetValue(RunValueName)!=null)key.DeleteValue(RunValueName,false);
-            ReconcileStartupTask(false);
-            return;
+        if(enabled&&useVss){
+            bool elevated=ShadowSet.IsElevated;
+            if(elevated)InstallElevatedStartupTask(Environment.ProcessPath);
+            if(elevated||ReconcileStartupTask(true)){
+                key.DeleteValue(RunValueName,false);
+                return null;
+            }
         }
-        if(useVss&&ShadowSet.IsElevated){
-            InstallElevatedStartupTask(Environment.ProcessPath);
-            if(key.GetValue(RunValueName)!=null)key.DeleteValue(RunValueName,false);
-            return;
-        }
-        if(ReconcileStartupTask(useVss)){
+        if(enabled){
+            if(!string.Equals(key.GetValue(RunValueName) as string,expected,StringComparison.OrdinalIgnoreCase))
+                key.SetValue(RunValueName,expected);
+        }else{
             key.DeleteValue(RunValueName,false);
-            return;
         }
-        if(!string.Equals(key.GetValue(RunValueName) as string,expected,StringComparison.OrdinalIgnoreCase))
-            key.SetValue(RunValueName,expected);
+        // Routine launches at standard privilege can maintain the Run entry.
+        // Clean up a previous elevated task when saving settings or running elevated.
+        if(enabled&&useVss||onLaunch&&!ShadowSet.IsElevated)return null;
+        try{ReconcileStartupTask(false);}
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or COMException){
+            var status=enabled?T("普通登录自启项已更新。","The standard logon entry was updated.")
+                :T("普通登录自启项已关闭。","The standard logon entry was disabled.");
+            return status+Environment.NewLine+ex.Message;
+        }
+        return null;
     }
     public bool RestartAsAdmin(bool enableVss=false)
     {
@@ -384,11 +394,15 @@ sealed partial class Program : Application
         if(!preserveSchedule)failures=0;
         configError=null;
         Schedule(preserveSchedule);
-        try{SyncStartup(p.Login,p.UseVss);}
+        string? warning;
+        try{warning=SyncStartup(p.Login,p.UseVss);}
         catch(Exception ex){
-            var warn=T("设置已保存，但登录自启设置失败：","Settings saved, but failed to update startup entry: ")+ex.Message;
-            if(window!=null)MessageBox.Show(window,warn,"ReFilesForWindows",MessageBoxButton.OK,MessageBoxImage.Warning);
-            else MessageBox.Show(warn,"ReFilesForWindows",MessageBoxButton.OK,MessageBoxImage.Warning);
+            warning=T("登录自启设置失败：","Startup configuration failed: ")+ex.Message;
+        }
+        if(warning!=null){
+            var message=T("设置已保存。","Settings saved.")+Environment.NewLine+warning;
+            if(window!=null)MessageBox.Show(window,message,"ReFilesForWindows",MessageBoxButton.OK,MessageBoxImage.Warning);
+            else MessageBox.Show(message,"ReFilesForWindows",MessageBoxButton.OK,MessageBoxImage.Warning);
         }
         Changed?.Invoke();
     }
@@ -562,7 +576,7 @@ sealed partial class Program : Application
                 if(ask==MessageBoxResult.Yes)window.ShowLogs(s.Id);
             }else{
                 tray?.ShowBalloonTip(5000,partialTitle,
-                    T($"沿用历史 {s.Carried} 个，未能备份 {s.Skipped} 个，请打开异常日志查看详情。",$"Kept previous: {s.Carried}, skipped: {s.Skipped}. Open Logs & Issues for details."),
+                    T($"沿用历史 {s.Carried} 个，未能备份 {s.Skipped} 个，请打开备份日志查看详情。",$"Kept previous: {s.Carried}, skipped: {s.Skipped}. Open Backup Logs for details."),
                     Forms.ToolTipIcon.Warning);
             }
         });

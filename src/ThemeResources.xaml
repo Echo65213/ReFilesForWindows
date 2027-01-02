@@ -459,12 +459,16 @@
 
  <!-- Global themed TabItem -->
  <Style TargetType="TabItem">
+  <Setter Property="Background" Value="Transparent"/>
+  <Setter Property="BorderThickness" Value="0"/>
   <Setter Property="Foreground" Value="{DynamicResource FgPrimary}"/>
   <Setter Property="Cursor" Value="Hand"/>
   <Setter Property="Template">
    <Setter.Value>
     <ControlTemplate TargetType="TabItem">
-     <Border x:Name="Frame" Padding="12,8" Margin="0,0,4,8" CornerRadius="5" Background="Transparent">
+     <Border x:Name="Frame" Padding="12,8" Margin="0,0,4,8" CornerRadius="5"
+             Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+             BorderThickness="{TemplateBinding BorderThickness}">
       <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
      </Border>
      <ControlTemplate.Triggers>
@@ -479,6 +483,33 @@
     </ControlTemplate>
    </Setter.Value>
   </Setter>
+ </Style>
+
+ <Style x:Key="ButtonTabItem" TargetType="TabItem" BasedOn="{StaticResource {x:Type TabItem}}">
+  <Setter Property="Background" Value="{DynamicResource BgButton}"/>
+  <Setter Property="BorderBrush" Value="{DynamicResource BorderControl}"/>
+  <Setter Property="BorderThickness" Value="1"/>
+  <Setter Property="FocusVisualStyle">
+   <Setter.Value>
+    <Style TargetType="Control">
+     <Setter Property="Template">
+      <Setter.Value>
+       <ControlTemplate TargetType="Control">
+        <Border Margin="3,3,7,11" CornerRadius="3" BorderThickness="1" BorderBrush="{DynamicResource AccentBrush}"/>
+       </ControlTemplate>
+      </Setter.Value>
+     </Setter>
+    </Style>
+   </Setter.Value>
+  </Setter>
+  <Style.Triggers>
+   <Trigger Property="IsMouseOver" Value="True">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+   </Trigger>
+   <Trigger Property="IsSelected" Value="True">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+   </Trigger>
+  </Style.Triggers>
  </Style>
 
  <Style TargetType="DataGridRow">
