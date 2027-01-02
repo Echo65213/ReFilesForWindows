@@ -2,8 +2,8 @@
 
 <h1 align="center">ReFilesForWindows</h1>
 
-<p align="center"><strong>给 Windows 文件夹一条可以回看的时间轴</strong></p>
-<p align="center">选好工作文档、照片和项目目录，交给托盘定时增量备份。<br>需要找回旧文件时，选一个时间点，预览或复制当时的版本。</p>
+<p align="center"><strong>Windows 下的轻量级「时间机器」（Time Machine for Windows）—— 给本地文件夹一条可以回看的时间轴</strong></p>
+<p align="center">类似 macOS Time Machine 体验的 Windows 本地 NTFS 定时增量备份工具：选好工作文档、照片和项目目录，交给托盘自动备份。<br>需要找回旧文件时，选一个时间点，预览或复制当时的版本。</p>
 
 <p align="center">
   <a href="https://github.com/Echo65213/ReFilesForWindows/releases/latest"><strong>⬇ 下载最新版</strong></a> ·

@@ -2,8 +2,8 @@
 
 <h1 align="center">ReFilesForWindows</h1>
 
-<p align="center"><strong>A backup timeline for your Windows folders</strong></p>
-<p align="center">Pick the folders that hold your documents, photos, and projects. Let the app back them up on a schedule from the system tray.<br>When you need an older file, pick a point in time and open or copy that version.</p>
+<p align="center"><strong>A lightweight Time Machine-style backup timeline for your Windows folders</strong></p>
+<p align="center">A Windows Time Machine alternative for local NTFS folders: pick the folders that hold your documents, photos, and projects, and let the tray app run incremental backups on a schedule.<br>When you need an older file, pick a point in time and open or copy that version.</p>
 
 <p align="center">
   <a href="https://github.com/Echo65213/ReFilesForWindows/releases/latest"><strong>⬇ Download the latest release</strong></a> ·
