@@ -29,6 +29,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
     }
 
     const int BufferSize=1024*1024;
+    const FileAttributes UnsupportedFile=FileAttributes.ReparsePoint|FileAttributes.Offline|FileAttributes.Encrypted|FileAttributes.SparseFile;
     byte[] buffer=[];
     readonly Stopwatch timer=Stopwatch.StartNew();
     readonly List<BackupIssue> lastIssues=[];
@@ -145,13 +146,13 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
     public static IEnumerable<Entry> Entries(string root,Entry folder,CancellationToken ct=default,int skip=0)
     {
         var target=Directory.GetParent(CheckDir(root))!.Parent!.FullName;
-        using var catalog=new DirectoryIndex(target);
+        using var catalog=DirectoryIndex.OpenReader(target);
         foreach(var item in catalog.Children(Path.GetFileName(root),folder.Index,ct,skip))yield return item;
     }
     public static IEnumerable<Entry> ListFolder(Plan p,Snapshot snapshot,string[] path,CancellationToken ct,int skip,int limit=-1,string filter="",int sort=0,bool descending=false)
     {
         CheckRepo(p);
-        using var db=new DirectoryIndex(p.Target);
+        using var db=DirectoryIndex.OpenReader(p.Target);
         var parent=Top(snapshot);
         foreach(var name in path){
             ct.ThrowIfCancellationRequested();
@@ -164,7 +165,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
     public static int FindEntryOffset(Plan p,Snapshot snapshot,string[] path,string targetName,CancellationToken ct,string filter="",int sort=0,bool descending=false)
     {
         CheckRepo(p);
-        using var db=new DirectoryIndex(p.Target);
+        using var db=DirectoryIndex.OpenReader(p.Target);
         var parent=Top(snapshot);
         foreach(var name in path){
             ct.ThrowIfCancellationRequested();
@@ -234,6 +235,10 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         ResumedBytes=0;
         CacheWarning=null;
         if(p.Sources.Length==0)throw new IOException(L10n.T("当前为仅恢复模式，未配置备份来源。请先在设置中添加来源文件夹。","Currently in restore-only mode with no source folders. Add source folders in Settings first."));
+        foreach(var rule in p.Excludes??DefaultExcludes){
+            if(IsUniversalExclude(rule))
+                throw new IOException(L10n.T("请先在设置中移除可能排除全部内容的规则：","Remove the rule that could exclude all content in Settings: ")+rule);
+        }
         CheckRepo(p);
         using var pin=Open(p.Target,true);
         using var guard=WriterLock(p.Target);
@@ -248,6 +253,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         using var stage=new TemporaryTree(staging);
         using var catalog=new DirectoryIndex(p.Target,true);
         catalog.Recover(p,token);
+        CleanInterruptedBackup(p.Target,staging);
         var pending=CheckDir(Directory.CreateDirectory(stage.Location).FullName);
         catalog.Collect(p);
         var excludeMatcher=new ExcludeMatcher(p.Excludes??DefaultExcludes,p.ExcludedFolders);
@@ -280,10 +286,11 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                         if(excludeMatcher.Matches(item.Name,isDir,childLogical))continue;
                         if(isDir){
                             if(item.Attributes.HasFlag(FileAttributes.ReparsePoint))continue;
+                            if(!IsSafeName(item.Name)){discovered++;continue;}
                             PrecheckDir(childLogical!,item.FullName,depth+1);
                         }else{
                             discovered++;
-                            if(p.QuotaBytes>0&&item is FileInfo file&&!item.Attributes.HasFlag(FileAttributes.ReparsePoint)){
+                            if(p.QuotaBytes>0&&item is FileInfo file&&(item.Attributes&UnsupportedFile)==0&&IsSafeName(item.Name)){
                                 try{
                                     required=checked(required+file.Length);
                                     CheckQuota(required,p.QuotaBytes);
@@ -405,7 +412,11 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                         if(excludeMatcher.Matches(f.Name,isDir,childLogical))continue;
                         if(isDir){
                             if(f.Attributes.HasFlag(FileAttributes.ReparsePoint))continue;
-                            Name(f.Name);
+                            if(!IsSafeName(f.Name)){
+                                RecordIsolated(folder.Index,f.Name,childLogical!,srcAlias,"不支持的目录名",
+                                    L10n.T("目录名不安全，已跳过该目录及其内容","Unsafe folder name. Skipped this folder and its contents."),null,0);
+                                continue;
+                            }
                             Walk(childLogical!,folder.Index,f.Name,depth+1,srcAlias);
                             continue;
                         }
@@ -439,7 +450,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                     try{attr=File.GetAttributes(readPath);}
                     catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){throw ClassifySourceError(ex,logicalPath);}
                     if(attr.HasFlag(FileAttributes.Directory))return;
-                    if((attr&(FileAttributes.ReparsePoint|FileAttributes.Offline|FileAttributes.Encrypted|FileAttributes.SparseFile))!=0)
+                    if((attr&UnsupportedFile)!=0)
                         throw new SourceFileException("不支持的文件类型",L10n.T("不支持链接、云端占位、加密或稀疏文件","Symbolic links, cloud placeholder, encrypted, or sparse files are not supported"),retryable:false);
 
                     StreamPart[] streams;
@@ -560,7 +571,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         CheckRepo(current);
         if(s.Plan.Identity!=current.Identity)throw new IOException(L10n.T("快照与仓库不匹配","Snapshot does not match this repository"));
         CheckDir(Root(current,s.Id));
-        using var catalog=new DirectoryIndex(current.Target);
+        using var catalog=DirectoryIndex.OpenReader(current.Target);
         if(output==null)catalog.CheckIndex(s);
         var parent=Top(s);
         foreach(string part in path){
@@ -586,15 +597,24 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                 final=Path.Combine(output,e.Name[..(e.Name.Length-ext.Length)]+" ("+(suffix++)+ ")"+ext);
             }
             if(File.Exists(final)||Directory.Exists(final)){skippedCount++;continue;}
-            using var temp=new TemporaryTree(output);
+            var temp=new TemporaryTree(output);
             string tmp=temp.Location;
             try{
                 Visit(e,tmp);
                 token.ThrowIfCancellationRequested();
                 temp.Publish(final,e.Folder);
                 done++;
-            }catch(Exception ex) when(ex is not OperationCanceledException){
-                throw new IOException(L10n.T($"已完成 {done} 项，跳过 {skippedCount} 项。{e.Name}：{ex.Message}",$"Copied {done}, skipped {skippedCount}. {e.Name}: {ex.Message}"),ex);
+            }catch(Exception ex){
+                var message=ex is OperationCanceledException?L10n.T("复制已取消","Copy cancelled"):
+                    L10n.T($"已完成 {done} 项，跳过 {skippedCount} 项。{e.Name}：{ex.Message}",$"Copied {done}, skipped {skippedCount}. {e.Name}: {ex.Message}");
+                try{temp.Dispose();}
+                catch(Exception cleanup) when(cleanup is IOException or UnauthorizedAccessException){
+                    message+=Environment.NewLine+L10n.T("临时副本清理失败：","Temporary copy cleanup failed: ")+cleanup.Message;
+                    if(ex is OperationCanceledException)throw new OperationCanceledException(message,ex,token);
+                    throw new IOException(message,ex);
+                }
+                if(ex is OperationCanceledException)throw;
+                throw new IOException(message,ex);
             }
         }
 

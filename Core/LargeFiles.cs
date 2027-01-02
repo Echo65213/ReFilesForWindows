@@ -143,6 +143,76 @@ public sealed partial class Engine
         }catch{}
     }
 
+    static bool IsStagingMetaFile(string leaf)=>
+        leaf is "changes.jsonl" or "snapshot.json" or "snapshot.json.bak" or "baseline.jsonl" or "issues.jsonl"||
+        (leaf.StartsWith("snapshot.json.",StringComparison.Ordinal)&&leaf.Length==14+32&&Guid.TryParseExact(leaf.AsSpan(14,32),"N",out _));
+
+    // Called under the repository writer lock, after replay and before retiring objects.
+    void CleanInterruptedBackup(string target,string staging)
+    {
+        void Warn(Exception ex)=>AddWarning(L10n.T("上次备份的临时文件尚未清理：","Previous backup cleanup pending: ")+ex.Message);
+        try{
+            using var stagingPin=Open(staging,true);
+            foreach(var dir in Directory.EnumerateDirectories(staging,".timebackup-*.partial")){
+                WaitIfPaused();
+                var name=Path.GetFileName(dir);
+                if(name.Length!=12+32+8||!Guid.TryParseExact(name.AsSpan(12,32),"N",out _))continue;
+                try{
+                    using(var pin=Open(CheckDir(dir),true)){
+                        // Only remove the known backup layout. Never descend into unknown trees.
+                        foreach(var path in Directory.EnumerateFileSystemEntries(dir)){
+                            WaitIfPaused();
+                            var leaf=Path.GetFileName(path);
+                            if(leaf=="files"){
+                                using var filesPin=Open(CheckDir(path),true);
+                                foreach(var bucket in Directory.EnumerateFileSystemEntries(path)){
+                                    var prefix=Path.GetFileName(bucket);
+                                    if(prefix.Length!=2||!prefix.All(Uri.IsHexDigit))continue;
+                                    using(var bucketPin=Open(CheckDir(bucket),true)){
+                                        foreach(var body in Directory.EnumerateFiles(bucket)){
+                                            WaitIfPaused();
+                                            var id=Path.GetFileName(body);
+                                            if(id.StartsWith(prefix,StringComparison.Ordinal)&&Guid.TryParseExact(id,"N",out _))
+                                                TemporaryTree.Remove(body,DirId(body));
+                                        }
+                                    }
+                                    Directory.Delete(bucket,false);
+                                }
+                            }else if(IsStagingMetaFile(leaf)){
+                                TemporaryTree.Remove(path,DirId(path));
+                            }
+                        }
+                        var files=Path.Combine(dir,"files");
+                        if(Directory.Exists(files))Directory.Delete(files,false);
+                    }
+                    Directory.Delete(dir,false);
+                }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){Warn(ex);}
+            }
+        }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){Warn(ex);}
+
+        var cache=Path.Combine(target,".resume");
+        if(!Directory.Exists(cache))return;
+        try{
+            using var pin=Open(CheckDir(cache),true);
+            foreach(var meta in Directory.EnumerateFiles(cache,"*.json")){
+                WaitIfPaused();
+                var key=Path.GetFileNameWithoutExtension(meta);
+                if(key.Length!=64||!key.All(Uri.IsHexDigit))continue;
+                try{
+                    var state=Read<Checkpoint>(meta);
+                    var data=Path.Combine(cache,key+".data");
+                    if(state.Position!=state.Size||!File.Exists(data))continue;
+                    using var held=OpenReadAllowDelete(data);
+                    var info=Stat(held);
+                    if(info.Id!=state.Data||info.Links<2||!File.GetAttributes(data).HasFlag(FileAttributes.ReadOnly))continue;
+                    TemporaryTree.Remove(data,state.Data);
+                    File.Delete(meta+".bak");
+                    File.Delete(meta);
+                }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException){Warn(ex);}
+            }
+        }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){Warn(ex);}
+    }
+
     void FinishCache(DirectoryIndex catalog,string target,List<(string Key,Entry Item)> finished)
     {
         if(finished.Count==0)return;
@@ -150,7 +220,7 @@ public sealed partial class Engine
         try{
             var cache=CheckDir(Path.Combine(target,".resume"));
             using var pin=Open(cache,true);
-            foreach(var (key,item) in finished){
+            foreach(var (key,item) in finished)try{
                 SafeFileHandle? held=null;
                 bool verified=false;
                 try{
@@ -172,6 +242,8 @@ public sealed partial class Engine
                 }
                 File.Delete(Path.Combine(cache,key+".json.bak"));
                 File.Delete(Path.Combine(cache,key+".json"));
+            }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
+                AddWarning(L10n.T("快照已提交，续传缓存未完全清理：","Snapshot committed; resume cache could not be fully cleared: ")+ex.Message);
             }
         }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
             AddWarning(L10n.T("快照已提交，续传缓存未完全清理：","Snapshot committed; resume cache could not be fully cleared: ")+ex.Message);

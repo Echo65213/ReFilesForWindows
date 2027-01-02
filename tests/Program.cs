@@ -11,6 +11,67 @@ void Check(bool test,string title){if(!test)throw new Exception(title);Console.W
 void Reject(Action action,string title){try{action();}catch(IOException){Check(true,title);return;}throw new Exception(title);}
 Engine Job()=>new(CancellationToken.None,_=>{});
 Reject(()=>Configure(a,[a],60,20,false),"拒绝来源与目标重叠");
+Reject(()=>CheckDir(Path.GetPathRoot(sandbox)+@"\"),"多余反斜杠的磁盘根目录返回路径校验错误");
+Check(ValidateFileExclude("/*/*").Error!=null&&ValidateFileExclude("/*/*.*").Error!=null&&
+    IsUniversalExclude("/*/*.*")&&ValidateFileExclude("/src/*").Error==null&&ValidateFileExclude("/src/*.*").Error==null,
+    "拦截全路径通配并保留指定文件夹的通配规则");
+{
+    var homes=new[]{Dir("Alpha"),Dir("Beta"),Dir("Zeta")};
+    var original=Configure(Dir("SwitchRepo"),homes,0,0,false);
+    foreach(var source in homes)File.WriteAllText(Path.Combine(source,"a.txt"),"before");
+    Job().Backup(original);
+    var remaining=Configure(original.Target,homes.Skip(1),0,0,false);
+    foreach(var source in remaining.Sources)File.WriteAllText(Path.Combine(source.Path,"a.txt"),"after");
+    var changed=Job().Backup(remaining);
+    Check(remaining.Sources.All(s=>HistoryOffset(remaining,s,true,changed.Id,default)==0),
+        "移出来源后剩余两个来源的更新都进入变化时间轴");
+    Reject(()=>Job().Backup(remaining with {Excludes=["/*/*"]}),"旧计划的全排除规则不能发布空快照");
+    var moved=Path.Combine(sandbox,"MovedRepo");
+    Directory.Move(original.Target,moved);
+    var opened=OpenExisting(moved);
+    var selected=Entries(Root(opened,changed.Id),Top(changed)).ToArray();
+    Check(Job().Export(opened,changed,[],selected,null)==(2,0),"仓库路径变化后校验当前仓库");
+    var dbDir=Path.Combine(moved,"database");
+    Directory.Move(dbDir,dbDir+"_old");
+    using(var locked=File.Open(Path.Combine(Root(opened,changed.Id),"snapshot.json"),FileMode.Open,FileAccess.Read,FileShare.None))
+        Reject(()=>History(opened).ToArray(),"快照头被锁时重建失败");
+    Check(File.Exists(DirectoryIndex.Pending(moved))&&History(opened).Count()==2&&!File.Exists(DirectoryIndex.Pending(moved)),
+        "快照头解锁后浏览自动重试索引重建");
+    Directory.Move(dbDir,dbDir+"_second");
+    using(var empty=new DirectoryIndex(moved,true))empty.ClearPending();
+    Check(HistorySources(opened,default).Length==3&&History(opened).Count()==2,
+        "旧版遗留的无标记空索引可在仅恢复模式下自动重建");
+}
+{
+    var src=Dir("OfflineSrc");
+    var offline=Path.Combine(src,"large.dat");
+    using(var stream=File.Create(offline))stream.SetLength(4<<20);
+    File.SetAttributes(offline,FileAttributes.Offline);
+    File.WriteAllText(Path.Combine(src,"normal.txt"),"saved");
+    var plan=Configure(Dir("OfflineRepo"),[src],0,0,false) with {QuotaBytes=1<<20};
+    var snap=Job().Backup(plan);
+    Check(snap.Skipped==1&&snap.Copied==1&&File.ReadAllText(At(snap,@"OfflineSrc\normal.txt"))=="saved",
+        "脱机文件逻辑大小超出配额时仍备份普通文件并记录跳过项");
+    var unsafeDir=@"\\?\"+Path.Combine(src,"aux");
+    Directory.CreateDirectory(unsafeDir);
+    try{
+        var partial=Job().Backup(plan);
+        Check(partial.Skipped==2&&partial.Linked==1&&Issues(plan,partial.Id).Any(x=>x.Kind=="不支持的目录名"),
+            "保留设备名目录被隔离并记录，其他文件正常复用");
+    }finally{Directory.Delete(unsafeDir,false);}
+}
+{
+    var src=Dir("PruneOne");
+    File.WriteAllBytes(Path.Combine(src,"large.bin"),new byte[2<<20]);
+    var before=Configure(Dir("PruneBoundary"),[src,Dir("PruneTwo")],0,0,false);
+    Job().Backup(before);
+    var after=before with {Excludes=["large.bin"],QuotaBytes=1<<20};
+    var boundary=Job().Backup(after);
+    var migrated=Job().Migrate(after,Dir("PruneMoved"));
+    Check(boundary.First==2&&HistoryOffset(migrated,after.Sources[0],true,boundary.Id,default)==0&&
+        HistoryOffset(migrated,after.Sources[1],true,boundary.Id,default)==-1,
+        "配额淘汰后迁移保留纯排除变化且不误标其他来源");
+}
 var p=Configure(target,[a,b,c],60,20,false);
 var first=Job().Backup(p);
 Check(first.Copied==3&&first.Written==9&&first.Linked==0,"全量");
@@ -162,6 +223,21 @@ var resumed=Job();
 var complete=resumed.Backup(bp);
 Check(resumed.ResumedBytes==64L<<20&&complete.Written==(32L<<20)+10,"断点验证后仅写入剩余 32 MiB");
 Check(!Directory.EnumerateFiles(Path.Combine(bp.Target,".resume")).Any(),"断点提交后清理");
+{
+    var cache=Path.Combine(bp.Target,".resume");
+    var key=new string('A',64);
+    var body=At(complete,@"big\sample.bin");
+    var data=Path.Combine(cache,key+".data");
+    Link(data,body);
+    Save(Path.Combine(cache,key+".json"),new {Source="old",Data=DirId(body),Size=96L<<20,Position=96L<<20,Digest="old"});
+    var stage=Directory.CreateDirectory(Path.Combine(bp.Target,".staging",$".timebackup-{Guid.NewGuid():N}.partial")).FullName;
+    File.WriteAllText(Path.Combine(stage,"changes.jsonl"),"interrupted");
+    File.WriteAllText(Path.Combine(stage,$"snapshot.json.{Guid.NewGuid():N}"),"partial-save");
+    var unrelated=Directory.CreateDirectory(Path.Combine(bp.Target,".staging",".timebackup-user.partial")).FullName;
+    Job().Backup(bp);
+    Check(!File.Exists(data)&&File.Exists(body)&&!Directory.Exists(stage)&&Directory.Exists(unrelated),
+        "异常中断后清理已发布硬链接与暂存区，保留历史对象和无关目录");
+}
 Job().Export(bp,complete,[],Entries(Root(bp,complete.Id),Top(complete)).ToArray(),null);
 Check(File.ReadAllText(At(complete,@"big\sample.bin")+":note")=="large-note","大文件断点续传带附加流");
 var bigEntry=ListFolder(bp,complete,["big"],default,0,10).Single(x=>x.Name=="sample.bin");
@@ -587,13 +663,13 @@ Check(IsExcluded("~$季度报表.docx",false,DefaultExcludes)&&
       NormalizeDirNameExclude(@"D:\a\b")==null&&
       NormalizeFileExclude("src\\*.txt")=="/src/*.txt"&&
       NormalizeFileExclude("/src/*.txt")=="/src/*.txt"&&
-      NormalizeFileExclude("wos.*")=="wos.*"&&
-      NormalizeFileExclude("/mydb/wos.*")=="/mydb/wos.*"&&
-      IsExcluded("wos.MYD",false,["wos.*"])&&
-      IsExcluded("wos.frm",false,["wos.*"])&&
-      !IsExcluded("wos_log.MYD",false,["wos.*"])&&
-      IsExcluded("wos.MYI",false,["/mydb/wos.*"],null,@"D:\mysql\mydb\wos.MYI")&&
-      !IsExcluded("wos.MYI",false,["/mydb/wos.*"],null,@"D:\mysql\other\wos.MYI")&&
+      NormalizeFileExclude("table1.*")=="table1.*"&&
+      NormalizeFileExclude("/mydb/table1.*")=="/mydb/table1.*"&&
+      IsExcluded("table1.MYD",false,["table1.*"])&&
+      IsExcluded("table1.frm",false,["table1.*"])&&
+      !IsExcluded("table1_log.MYD",false,["table1.*"])&&
+      IsExcluded("table1.MYI",false,["/mydb/table1.*"],null,@"D:\mysql\mydb\table1.MYI")&&
+      !IsExcluded("table1.MYI",false,["/mydb/table1.*"],null,@"D:\mysql\other\table1.MYI")&&
       ValidateFileExclude("**/*.txt").Error!=null&&
       ValidateFileExclude("*.*").Error!=null&&
       ValidateFileExclude("*.").Error!=null&&

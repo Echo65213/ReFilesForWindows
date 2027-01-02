@@ -69,7 +69,7 @@ partial class ExcludesDialog : Window
         HeadingText.Text=T("排除规则（按文件名通配符、全局文件夹或指定路径跳过）","Exclusion Rules (File Wildcards, Global Folders, or Specific Paths)");
 
         FileSearchBox.Tag=T("筛选文件名或路径通配符规则…","Filter filename or path wildcard rules…");
-        FileRuleInput.Tag=T("支持前后缀、包含与路径通配，如 *.bak、wos.*、~$*、*cache*、/mydb/wos.*（分号批量添加）","Prefix, suffix, contains & path wildcards: *.bak, wos.*, ~$*, *cache*, /mydb/wos.* (semicolon OK)");
+        FileRuleInput.Tag=T("支持前后缀、包含与路径通配，如 *.bak、table1.*、~$*、*cache*、/mydb/table1.*（分号批量添加）","Prefix, suffix, contains & path wildcards: *.bak, table1.*, ~$*, *cache*, /mydb/table1.* (semicolon OK)");
         FileNewButton.Content=T("新建","New");
         FileEditButton.Content=T("编辑","Edit");
         FileDeleteButton.Content=T("删除","Delete");
@@ -110,10 +110,10 @@ partial class ExcludesDialog : Window
         SyntaxHint.Text=ModeTabs.SelectedIndex switch{
             1=>T("对所有来源生效，支持单级（/node_modules/、/target/）、通配（/*Cache*/）或多级目录（/a/b/，不匹配 /c/b/），自动补齐前后 /。\n只想跳过某一个绝对路径请切到「指定路径」；分号可批量添加，双击可编辑。",
                  "Applies across all sources: single (/node_modules/, /target/), wildcard (/*Cache*/), or nested (/a/b/, skips /c/b/); slashes added automatically.\nUse Specific Paths for one exact folder path; semicolons batch-add, double-click to edit."),
-            2=>T("仅跳过此处选定的具体绝对路径文件夹及其子内容，不影响其他位置的同名目录。\n如需精准排除某目录下的文件（如单张表），请在「文件名（通配符）」写 /mydb/wos.*。",
-                 "Skips only the exact absolute folder paths listed here (and their contents) without affecting same-named folders elsewhere.\nTo exclude files inside one folder, use File Wildcards such as /mydb/wos.*."),
-            _=>T("支持 * 和 ?（不区分大小写），前后缀皆可：后缀 *.tmp · 前缀 wos.* / ~$* · 包含 *cache* · 精准 Thumbs.db\n限定目录：/mydb/wos.* 或 /src/*.txt（仅跳过该目录下匹配文件）；分号可批量添加，双击可编辑。",
-                 "Supports * and ? (case-insensitive): suffix *.tmp · prefix wos.* / ~$* · contains *cache* · exact Thumbs.db\nFolder-scoped: /mydb/wos.* or /src/*.txt (matches only under that folder); semicolons batch-add, double-click to edit.")
+            2=>T("仅跳过此处选定的具体绝对路径文件夹及其子内容，不影响其他位置的同名目录。\n如需精准排除某目录下的文件（如单张表），请在「文件名（通配符）」写 /mydb/table1.*。",
+                 "Skips only the exact absolute folder paths listed here (and their contents) without affecting same-named folders elsewhere.\nTo exclude files inside one folder, use File Wildcards such as /mydb/table1.*."),
+            _=>T("支持 * 和 ?（不区分大小写），前后缀皆可：后缀 *.tmp · 前缀 table1.* / ~$* · 包含 *cache* · 精准 Thumbs.db\n限定目录：/mydb/table1.* 或 /src/*.txt（仅跳过该目录下匹配文件）；分号可批量添加，双击可编辑。",
+                 "Supports * and ? (case-insensitive): suffix *.tmp · prefix table1.* / ~$* · contains *cache* · exact Thumbs.db\nFolder-scoped: /mydb/table1.* or /src/*.txt (matches only under that folder); semicolons batch-add, double-click to edit.")
         };
     }
 
@@ -153,8 +153,8 @@ partial class ExcludesDialog : Window
         FileRulesList.ItemsSource=rows;
         FileEmptyHint.Visibility=rows.Length==0?Visibility.Visible:Visibility.Collapsed;
         FileEmptyHint.Text=fileRules.Count==0
-            ?T("当前没有任何文件名（通配符）排除规则。\n可在下方输入如 *.tmp、wos.*、~$* 或 /mydb/wos.*，或点击右侧「恢复默认」。",
-               "No file wildcard rules.\nAdd patterns like *.tmp, wos.*, ~$*, or /mydb/wos.* below, or click \"Restore Defaults\" on the right.")
+            ?T("当前没有任何文件名（通配符）排除规则。\n可在下方输入如 *.tmp、table1.*、~$* 或 /mydb/table1.*，或点击右侧「恢复默认」。",
+               "No file wildcard rules.\nAdd patterns like *.tmp, table1.*, ~$*, or /mydb/table1.* below, or click \"Restore Defaults\" on the right.")
             :T("没有匹配的文件名或路径规则","No matching rules");
         FileClearButton.IsEnabled=fileRules.Count>0;
         FileDefaultsButton.IsEnabled=!IsSameRuleSet(fileRules,Storage.DefaultFileExcludes);
@@ -270,7 +270,7 @@ partial class ExcludesDialog : Window
                   $"The following rule(s) are invalid and were not added:\n\n{string.Join("\n",errors)}"),
                 T("排除规则格式无效","Invalid Exclusion Rule"),MessageBoxButton.OK,MessageBoxImage.Warning);
         }
-        if(errors.Count==0||lastFile!=null||lastDir!=null||lastFolder!=null)FileRuleInput.Clear();
+        if(editingFileOriginal==null&&(errors.Count==0||lastFile!=null||lastDir!=null||lastFolder!=null))FileRuleInput.Clear();
         UpdateEditModeUi();
         RefreshFileRules(lastFile);
         if(lastDir!=null){
@@ -316,7 +316,6 @@ partial class ExcludesDialog : Window
     void FileInputKeyDown(object sender,KeyEventArgs e)
     {
         if(e.Key==Key.Enter){e.Handled=true;CommitFileInput();}
-        else if(e.Key==Key.Escape&&editingFileOriginal!=null){e.Handled=true;FileCancelEditClick(sender,e);}
     }
 
     void DeleteSelectedFileRules()
@@ -463,21 +462,16 @@ partial class ExcludesDialog : Window
         if(editingDirOriginal!=null){
             int idx=dirRules.FindIndex(r=>string.Equals(r,editingDirOriginal,StringComparison.OrdinalIgnoreCase));
             var first=parsed[0];
-            if(LooksLikeFileExtensionRule(first)){
-                errors.Add(T($"{first}：看起来是文件通配符（这里仅匹配文件夹，不会排除文件），请在「文件名（通配符）」页添加",
-                             $"{first}: looks like a file wildcard (this tab matches folders only); add it in File Wildcards"));
+            var (normFirst,err)=Storage.ValidateDirNameExclude(first);
+            if(normFirst==null){
+                errors.Add($"{first}：{err}");
             }else{
-                var (normFirst,err)=Storage.ValidateDirNameExclude(first);
-                if(normFirst==null){
-                    errors.Add($"{first}：{err}");
-                }else{
-                    bool duplicate=dirRules.Where((_,i)=>i!=idx).Any(r=>string.Equals(r,normFirst,StringComparison.OrdinalIgnoreCase));
-                    if(duplicate){if(idx>=0)dirRules.RemoveAt(idx);}
-                    else if(idx>=0)dirRules[idx]=normFirst;
-                    else dirRules.Add(normFirst);
-                    lastDir=normFirst;
-                    editingDirOriginal=null;
-                }
+                bool duplicate=dirRules.Where((_,i)=>i!=idx).Any(r=>string.Equals(r,normFirst,StringComparison.OrdinalIgnoreCase));
+                if(duplicate){if(idx>=0)dirRules.RemoveAt(idx);}
+                else if(idx>=0)dirRules[idx]=normFirst;
+                else dirRules.Add(normFirst);
+                lastDir=normFirst;
+                editingDirOriginal=null;
             }
             for(int i=1;i<parsed.Length;i++)AddDirOrRoute(parsed[i],ref lastDir,ref lastFolder,ref lastFile,errors);
         }else{
@@ -490,7 +484,7 @@ partial class ExcludesDialog : Window
                   $"The following folder rule(s) are invalid and were not added:\n\n{string.Join("\n",errors)}"),
                 T("目录规则格式无效","Invalid Folder Rule"),MessageBoxButton.OK,MessageBoxImage.Warning);
         }
-        if(errors.Count==0||lastDir!=null||lastFolder!=null||lastFile!=null)DirRuleInput.Clear();
+        if(editingDirOriginal==null&&(errors.Count==0||lastDir!=null||lastFolder!=null||lastFile!=null))DirRuleInput.Clear();
         UpdateEditModeUi();
         RefreshDirRules(lastDir);
         if(lastFile!=null){
@@ -548,7 +542,6 @@ partial class ExcludesDialog : Window
     void DirInputKeyDown(object sender,KeyEventArgs e)
     {
         if(e.Key==Key.Enter){e.Handled=true;CommitDirInput();}
-        else if(e.Key==Key.Escape&&editingDirOriginal!=null){e.Handled=true;DirCancelEditClick(sender,e);}
     }
 
     void DeleteSelectedDirRules()
@@ -718,7 +711,11 @@ partial class ExcludesDialog : Window
 
     void WindowKeyDown(object sender,KeyEventArgs e)
     {
-        if(e.Key==Key.Escape&&editingFileOriginal==null&&editingDirOriginal==null){e.Handled=true;DialogResult=false;}
+        if(e.Key!=Key.Escape)return;
+        e.Handled=true;
+        if(editingDirOriginal!=null&&(ModeTabs.SelectedIndex==1||editingFileOriginal==null))DirCancelEditClick(sender,e);
+        else if(editingFileOriginal!=null)FileCancelEditClick(sender,e);
+        else DialogResult=false;
     }
 
     void OkClick(object sender,RoutedEventArgs e)

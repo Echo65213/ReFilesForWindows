@@ -123,7 +123,8 @@ partial class MainWindow : Window
         loading=true;
         var prevSource=activeSource;
         var prevSnap=Timeline.SelectedItem;
-        RebuildSourceUi(prevSource);
+        Sources.ItemsSource=null;
+        RebuildSourceUi(prevSource,allowRoot:true);
         if(Timeline.ItemsSource is Snapshot[] snaps){
             Timeline.ItemsSource=null;
             Timeline.ItemsSource=snaps;
@@ -591,7 +592,7 @@ partial class MainWindow : Window
         Sources.ScrollIntoView(item);
     }
 
-    void RebuildSourceUi(SourceItem? preferred)
+    void RebuildSourceUi(SourceItem? preferred,bool allowRoot=false)
     {
         EndSourceDrag();
         if(sourceOrder.Length>0){
@@ -608,7 +609,7 @@ partial class MainWindow : Window
         Sources.ItemsSource=visibleSources;
         SourceItem? chosen=null;
         if(preferred!=null)chosen=visibleSources.FirstOrDefault(x=>SameSource(x.Source,preferred.Source));
-        chosen??=visibleSources.FirstOrDefault();
+        if(!allowRoot||preferred!=null)chosen??=visibleSources.FirstOrDefault();
         activeSource=chosen;
         Sources.SelectedItem=chosen;
     }
@@ -944,18 +945,13 @@ partial class MainWindow : Window
     }
     void TimelineMenuOpened(object sender,RoutedEventArgs e)
     {
-        MenuVerifySnapshot.IsEnabled=!app.Busy&&!app.Paused&&snapshot!=null&&roots.Length>0;
+        MenuVerifySnapshot.IsEnabled=!app.Busy&&!app.Paused&&snapshot!=null;
         MenuSnapshotLogs.IsEnabled=snapshot!=null;
         MenuSnapshotLogs.Visibility=snapshot is {Partial:true}?Visibility.Visible:Visibility.Collapsed;
     }
     void VerifyTimelineClick(object sender,RoutedEventArgs e)
     {
-        if(snapshot is not Snapshot s||app.Plan is not Plan plan||roots.Length==0)return;
-        var items=roots;
-        app.Execute(engine=>{
-            engine.Export(plan,s,[],items,null);
-            return T($"时间点 {s.Label} 完整性检查通过",$"Snapshot {s.Label} integrity check passed");
-        },taskName:T("完整性检查","Integrity check"),onBackupDone:(_,msg)=>ShowToast(msg));
+        if(snapshot is Snapshot s&&app.Plan is Plan plan)app.VerifySnapshot(plan,s);
     }
     void FileKey(object sender,KeyEventArgs e)
     {

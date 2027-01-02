@@ -1,6 +1,6 @@
 ﻿; ReFilesForWindows Inno Setup 6 Bilingual Installer Script (zh-CN / en-US)
 #ifndef AppVersion
-  #define AppVersion "1.10.0"
+  #define AppVersion "1.1.0"
 #endif
 #ifndef StageDir
   #define StageDir "..\artifacts\.installer-stage"
@@ -57,6 +57,10 @@ english.CreateDesktopIcon=Create a desktop shortcut
 english.ShortcutsGroup=Additional shortcuts:
 english.UninstallShortcut=Uninstall ReFilesForWindows
 english.LaunchApp=Launch ReFilesForWindows
+chinesesimplified.CloseApp=请从托盘退出 ReFilesForWindows 后重试。如程序以管理员身份运行，请使用相同权限。
+english.CloseApp=Exit ReFilesForWindows from the tray and retry. If it is running as administrator, use the same privileges.
+chinesesimplified.TaskWarning=无法确认高权限登录任务已清除。请以管理员身份检查任务计划程序中的 ReFilesForWindows。
+english.TaskWarning=Could not confirm removal of the elevated logon task. Check ReFilesForWindows in Task Scheduler as administrator.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:ShortcutsGroup}"
@@ -73,35 +77,60 @@ Name: "{autodesktop}\ReFilesForWindows"; Filename: "{app}\ReFilesForWindows.exe"
 Filename: "{app}\ReFilesForWindows.exe"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
 
 [Code]
-procedure StopRunningApp();
+function StopRunningApp(): Boolean;
 var
   ResultCode: Integer;
+  AppName: String;
+  I: Integer;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM ReFilesForWindows.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM ReFilesForWindowns.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := False;
+  for I := 0 to 1 do
+  begin
+    if I = 0 then AppName := 'ReFilesForWindows.exe'
+    else AppName := 'ReFilesForWindowns.exe';
+    if not Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM ' + AppName + ' /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then Exit;
+    { 128 means no matching process. }
+    if (ResultCode <> 0) and (ResultCode <> 128) then Exit;
+  end;
   Sleep(400);
+  Result := True;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  StopRunningApp();
-  Result := '';
+  if StopRunningApp() then Result := ''
+  else Result := CustomMessage('CloseApp');
 end;
 
 function InitializeUninstall(): Boolean;
 begin
-  StopRunningApp();
-  Result := True;
+  Result := StopRunningApp();
+  if not Result then SuppressibleMsgBox(CustomMessage('CloseApp'), mbError, MB_OK, IDOK);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  ResultCode: Integer;
+  Scheduler, Folder, Task: Variant;
+  TaskExists: Boolean;
 begin
   if CurUninstallStep = usUninstall then
   begin
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ReFilesForWindows');
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ReFilesForWindowns');
-    Exec(ExpandConstant('{sys}\schtasks.exe'), '/Delete /TN "ReFilesForWindows" /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    TaskExists := RegKeyExists(HKLM64, 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\ReFilesForWindows');
+    try
+      Scheduler := CreateOleObject('Schedule.Service');
+      Scheduler.Connect();
+      Folder := Scheduler.GetFolder('\');
+      Task := Folder.GetTask('ReFilesForWindows');
+      TaskExists := True;
+      if (Task.Definition.Actions.Count >= 1) and
+         (CompareText(Task.Definition.Actions.Item(1).Path, ExpandConstant('{app}\ReFilesForWindows.exe')) = 0) then
+        Folder.DeleteTask('ReFilesForWindows', 0);
+    except
+      Log(GetExceptionMessage);
+      if TaskExists then
+        SuppressibleMsgBox(CustomMessage('TaskWarning'), mbError, MB_OK, IDOK);
+    end;
   end;
 end;

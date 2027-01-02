@@ -122,7 +122,10 @@ internal sealed partial class DirectoryIndex
                 }
             }finally{sqlite3_reset(stmt);}
             Exec("DELETE FROM garbage; COMMIT");
-        }catch{Exec("ROLLBACK");throw;}
+        }catch{
+            try{Exec("ROLLBACK");}catch(IOException){}
+            throw;
+        }
 
         void EmptyParents(string dir)
         {

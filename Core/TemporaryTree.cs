@@ -47,8 +47,15 @@ internal sealed class TemporaryTree(string parent) : IDisposable
             if(!f.IsInvalid&&expectedFileId!=null&&Storage.Stat(f).Id!=expectedFileId)
                 throw new IOException(L10n.T("临时文件身份发生变化，已停止清理：","Temporary file identity changed; cleanup aborted: ")+path);
             uint flags=1|2|16;
-            if(f.IsInvalid||!SetFileInformationByHandle(f,21,ref flags,4))
-                throw new IOException(L10n.T($"临时文件清理失败 ({Marshal.GetLastWin32Error()})：{path}",$"Failed to remove temporary file ({Marshal.GetLastWin32Error()}): {path}"));
+            if(!f.IsInvalid&&SetFileInformationByHandle(f,21,ref flags,4))return;
+            int error=Marshal.GetLastWin32Error();
+            if(!f.IsInvalid&&error is (1 or 50 or 87)&&!attributes.HasFlag(FileAttributes.ReadOnly)){
+                // Older file systems support FileDispositionInfo without POSIX flags.
+                uint delete=1;
+                if(SetFileInformationByHandle(f,4,ref delete,4))return;
+                error=Marshal.GetLastWin32Error();
+            }
+            throw new IOException(L10n.T($"临时文件清理失败 ({error})：{path}",$"Failed to remove temporary file ({error}): {path}"));
         }
     }
 }

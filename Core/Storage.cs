@@ -218,10 +218,12 @@ public static partial class Storage
     {
         if(!CreateHardLinkW(NativePath(to),NativePath(from),IntPtr.Zero))throw Error(to);
     }
+    internal static bool IsSafeName(string n)=>
+        !string.IsNullOrWhiteSpace(n)&&n.IndexOfAny(InvalidNameChars)<0&&!n.EndsWith('.')&&!n.EndsWith(' ')&&
+        !ReservedDosNameRegex().IsMatch(n);
     public static string Name(string n)
     {
-        if(string.IsNullOrWhiteSpace(n)||n.IndexOfAny(InvalidNameChars)>=0||n.EndsWith('.')||n.EndsWith(' ')||
-            ReservedDosNameRegex().IsMatch(n))
+        if(!IsSafeName(n))
             throw new IOException(L10n.T("不安全的文件名：","Unsafe file name: ")+n);
         return n;
     }
@@ -256,11 +258,12 @@ public static partial class Storage
     {
         if(path.Length<3||!char.IsAsciiLetter(path[0])||path[1]!=':'||path[2]!='\\'||path.Contains('/'))
             throw new IOException(L10n.T("请选择本地磁盘下的文件夹","Please select a folder on a local drive"));
+        path=path.TrimEnd('\\');
         if(path.Length<=3)throw new IOException(L10n.T("请选择磁盘下的子目录","Please select a subfolder rather than a drive root"));
         string current=path[..3];
         var drive=new DriveInfo(current);
         if(drive.DriveType is not (DriveType.Fixed or DriveType.Removable))throw new IOException(L10n.T("不支持网络盘","Network drives are not supported"));
-        foreach(var n in path.TrimEnd('\\')[3..].Split('\\')){
+        foreach(var n in path[3..].Split('\\')){
             current=Path.Combine(current,Name(n));
             if((File.GetAttributes(current)&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=FileAttributes.Directory)
                 throw new IOException(L10n.T("目录不可用或为链接：","Folder is unavailable or is a symbolic link: ")+current);
@@ -334,6 +337,14 @@ public static partial class Storage
             return (null,L10n.T("不能使用纯通配符（如 /*/），这会跳过所有子文件夹","Pure wildcards (such as /*/) are blocked because they would skip all folders"));
         return ("/"+string.Join('/',parts)+"/",null);
     }
+    static bool IsWildcardAllSegment(string p)=>
+        p.Contains('*')&&p.Trim('*','?').Length==0&&p.Count(c=>c=='?')<=1;
+    static bool IsWildcardAllLeaf(string p)=>
+        IsWildcardAllSegment(p)||(p.Contains('.')&&p.Split('.').All(IsWildcardAllSegment));
+    public static bool IsUniversalExclude(string raw)=>
+        TryParseExcludePattern(raw,out var parts,out bool dirOnly)&&!dirOnly&&
+        (parts.Length==1?parts[0].Trim('*','?').Length==0||IsWildcardAllLeaf(parts[0]):
+            parts[..^1].All(IsWildcardAllSegment)&&IsWildcardAllLeaf(parts[^1]));
     public static (string? Normalized,string? Error) ValidateFileExclude(string? raw)
     {
         if(string.IsNullOrWhiteSpace(raw))
@@ -344,7 +355,7 @@ public static partial class Storage
         if(HasBadExcludeChars(trimmed))
             return (null,L10n.T("规则包含无效字符（不能包含 < > \" | : 等字符，也不要加引号）","Rule contains invalid characters (< > \" | : or quotes are not allowed)"));
         if(trimmed.Contains("**",StringComparison.Ordinal))
-            return (null,L10n.T("不支持 ** 跨多层通配；全局匹配请写 *.txt 或 wos.*，限定目录请写 /mydb/wos.*","\"**\" is not supported; use *.txt or wos.* globally, or /mydb/wos.* for a specific folder"));
+            return (null,L10n.T("不支持 ** 跨多层通配；全局匹配请写 *.txt 或 table1.*，限定目录请写 /mydb/table1.*","\"**\" is not supported; use *.txt or table1.* globally, or /mydb/table1.* for a specific folder"));
         if(IsDirNameExclude(trimmed))
             return (null,L10n.T("以 / 结尾的文件夹规则请在「文件夹（全局）」标签页设置","Use the Global Folders tab for folder rules ending with /"));
         var inner=trimmed.TrimStart('/','\\');
@@ -363,8 +374,8 @@ public static partial class Storage
         var leaf=parts[^1];
         if(leaf.EndsWith(".*",StringComparison.Ordinal)==false&&leaf.EndsWith('.')&&leaf.Contains('*'))
             return (null,L10n.T("后缀不完整（例如 *. 无法匹配常规文件），请补充扩展名如 *.tmp","Incomplete extension (such as *.); include an extension like *.tmp"));
-        if(parts.Length==1&&(leaf=="*"||leaf=="*.*"||leaf.Trim('*','?').Length==0))
-            return (null,L10n.T("不能使用 * 或 *.*，这会排除全部文件导致备份为空","* or *.* is blocked because it would exclude all files"));
+        if(IsUniversalExclude(trimmed))
+            return (null,L10n.T("请指定文件名、后缀或目录名，纯通配规则（如 *、*.*、/*/*）可能导致备份为空","Include a filename, extension or folder name. Wildcard-only rules such as *, *.* or /*/* can leave the backup empty."));
         return (parts.Length==1?parts[0]:"/"+string.Join('/',parts),null);
     }
     public static string? NormalizeDirNameExclude(string? raw)=>ValidateDirNameExclude(raw).Normalized;
@@ -573,56 +584,32 @@ public static partial class Storage
     public static long UsedBytes(Plan p)=>DirectoryIndex.Usage(p);
     public static IEnumerable<Snapshot> History(Plan p,int skip=0)
     {
-        CheckRepo(p);
-        var path=DirectoryIndex.Database(p.Target);
-        if(!File.Exists(path)||File.Exists(DirectoryIndex.Pending(p.Target))){
-            if(!Directory.Exists(Path.Combine(p.Target,"versions")))yield break;
-            if(!File.Exists(path)&&(File.Exists(path+"-wal")||File.Exists(path+"-shm")))throw new IOException(L10n.T("数据库缺失且存在未合并的日志，请先保留原始数据库目录","Database file is missing while WAL/SHM logs remain; keep the original database folder intact"));
-            using var guard=WriterLock(p.Target);
-            using var rebuild=new DirectoryIndex(p.Target,true);
-            rebuild.Recover(p,default);
-        }
-        using var reader=new DirectoryIndex(p.Target);
+        using var reader=DirectoryIndex.OpenHistory(p,default);
+        if(reader==null)yield break;
         foreach(var snapshot in reader.History(skip))yield return snapshot;
     }
     public static Source[] HistorySources(Plan plan,CancellationToken ct)
     {
-        if(!History(plan).Any())return [];
-        using(var reader=new DirectoryIndex(plan.Target)){
-            if(!reader.NeedsUpgrade)return reader.Sources(ct);
-        }
-        using var guard=WriterLock(plan.Target);
-        using var upgraded=new DirectoryIndex(plan.Target,true);
-        return upgraded.Sources(ct);
+        using var reader=DirectoryIndex.OpenHistory(plan,ct);
+        if(reader==null||!reader.History(0).Any())return [];
+        return reader.Sources(ct);
     }
 
     public static Snapshot[] HistoryPage(Plan plan,Source? source,bool changes,int offset,int count,CancellationToken ct)
     {
-        CheckRepo(plan);
-        if(!File.Exists(DirectoryIndex.Database(plan.Target)))return [];
-        using var db=new DirectoryIndex(plan.Target);
-        return db.Page(source,changes,offset,count,ct);
+        using var db=DirectoryIndex.OpenHistory(plan,ct);
+        return db?.Page(source,changes,offset,count,ct)??[];
     }
 
     public static int HistoryOffset(Plan plan,Source? source,bool changes,string snapshotId,CancellationToken ct)
     {
-        CheckRepo(plan);
-        if(!File.Exists(DirectoryIndex.Database(plan.Target)))return -1;
-        using var db=new DirectoryIndex(plan.Target);
-        return db.SnapshotOffset(source,changes,snapshotId,ct);
+        using var db=DirectoryIndex.OpenHistory(plan,ct);
+        return db?.SnapshotOffset(source,changes,snapshotId,ct)??-1;
     }
 
     public static BackupIssue[] Issues(Plan p,string snapshotId)
     {
-        CheckRepo(p);
-        var path=DirectoryIndex.Database(p.Target);
-        if(!File.Exists(path)||File.Exists(DirectoryIndex.Pending(p.Target))){
-            if(!Directory.Exists(Path.Combine(p.Target,"versions")))return [];
-            using var guard=WriterLock(p.Target);
-            using var rebuild=new DirectoryIndex(p.Target,true);
-            rebuild.Recover(p,default);
-        }
-        using var reader=new DirectoryIndex(p.Target);
-        return reader.Issues(snapshotId);
+        using var reader=DirectoryIndex.OpenHistory(p,default);
+        return reader?.Issues(snapshotId)??[];
     }
 }

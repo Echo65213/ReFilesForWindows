@@ -91,7 +91,7 @@ partial class SettingsDialog : Window
             QuotaHint.Text=T("GiB · 0 不限，支持小数","GiB · 0 = unlimited, decimals OK");
             ExcludesLabel.Text=T("文件名（通配符）","File Wildcards");
             EditExcludesButton.Content=T("编辑…","Edit…");
-            EditExcludesButton.ToolTip=T("按前后缀、包含或路径通配符跳过文件（如 *.tmp、wos.*、~$*、/mydb/wos.*）","Manage prefix, suffix, contains & path file wildcards (e.g. *.tmp, wos.*, ~$*, /mydb/wos.*)");
+            EditExcludesButton.ToolTip=T("按前后缀、包含或路径通配符跳过文件（如 *.tmp、table1.*、~$*、/mydb/table1.*）","Manage prefix, suffix, contains & path file wildcards (e.g. *.tmp, table1.*, ~$*, /mydb/table1.*)");
             DirNameExcludesLabel.Text=T("文件夹（全局）","Global Folders");
             EditDirNameExcludesButton.Content=T("编辑…","Edit…");
             EditDirNameExcludesButton.ToolTip=T("按 /目录名/、/*Cache*/ 或 /a/b/ 格式全局跳过匹配文件夹（/a/b/ 不影响 /c/b/）","Manage /name/, /*Cache*/, or nested /a/b/ global folder rules (/a/b/ won't skip /c/b/)");
@@ -375,6 +375,8 @@ partial class SettingsDialog : Window
                       $"Quota set to {gib} GiB. Once exceeded on future backups, the oldest snapshots and unreferenced files will be permanently deleted. Enable this quota?"),
                     T("确认自动清理","Confirm Auto-Pruning"),MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             var excludes=currentExcludes;
+            if(excludes.FirstOrDefault(Storage.IsUniversalExclude) is string unsafeRule)
+                throw new InvalidOperationException(T("请先移除可能排除全部内容的规则：","Remove the rule that could exclude all content: ")+unsafeRule);
             var excludedFolders=Storage.NormalizeExcludedFolders(currentExcludedFolders);
             var p=Storage.Configure(Target.Text.Trim(),Paths.Items.Cast<string>(),intervals[Freq.SelectedIndex],Hour.SelectedIndex,Login.IsChecked==true) with {
                 Speed=Speed.SelectedIndex,

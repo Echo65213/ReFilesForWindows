@@ -6,12 +6,15 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using Forms=System.Windows.Forms;
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 using static TimeBackup.Storage;
 using static TimeBackup.L10n;
 
@@ -21,8 +24,16 @@ sealed partial class Program : Application
 {
     [GeneratedRegex(@"^(\d+(?:\.\d+)?)%")]
     private static partial Regex PercentRegex();
+    [StructLayout(LayoutKind.Sequential)]
+    struct SecurityAttributes { public int Length; public IntPtr Descriptor; public bool Inherit; }
     [DllImport("kernel32.dll")]
     static extern bool SetProcessWorkingSetSize(IntPtr proc,IntPtr min,IntPtr max);
+    [DllImport("advapi32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string sddl,uint revision,out IntPtr descriptor,out uint size);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern SafeWaitHandle CreateEventW(ref SecurityAttributes attributes,bool manualReset,bool initialState,string name);
+    [DllImport("kernel32.dll")]
+    static extern IntPtr LocalFree(IntPtr handle);
     public Plan? Plan;
     public bool IsRestoreOnly=>Plan is {Sources.Length:0};
     public volatile bool Paused;
@@ -55,19 +66,64 @@ sealed partial class Program : Application
     [STAThread]
     static void Main(string[] args)
     {
+        try{RunInstance(args);}
+        catch(UnauthorizedAccessException ex) when(Current==null){
+            L10n.Load(Home);
+            MessageBox.Show(T("无法唤起已运行的程序，请从系统托盘打开，或以相同权限启动。","Cannot activate the running instance. Open it from the tray or start with the same privileges.")+
+                Environment.NewLine+ex.Message,"ReFilesForWindows",MessageBoxButton.OK,MessageBoxImage.Warning);
+        }
+    }
+    static EventWaitHandle CreateShowEvent(string eventName)
+    {
+        using var identity=WindowsIdentity.GetCurrent();
+        var user=identity.User!;
+        // Set both the user-only DACL and a Medium integrity SACL so a standard-privilege
+        // launch can signal an elevated (VSS) instance across Windows MIC.
+        if(ConvertStringSecurityDescriptorToSecurityDescriptorW($"D:P(A;;GA;;;{user.Value})S:(ML;;NW;;;ME)",1,out var sd,out _)){
+            try{
+                var sa=new SecurityAttributes{Length=Marshal.SizeOf<SecurityAttributes>(),Descriptor=sd};
+                var handle=CreateEventW(ref sa,false,false,eventName);
+                if(!handle.IsInvalid){
+                    var ev=new EventWaitHandle(false,EventResetMode.AutoReset);
+                    var prev=ev.SafeWaitHandle;
+                    ev.SafeWaitHandle=handle;
+                    prev.Dispose();
+                    return ev;
+                }
+                handle.Dispose();
+            }finally{LocalFree(sd);}
+        }
+        var security=new EventWaitHandleSecurity();
+        security.AddAccessRule(new EventWaitHandleAccessRule(user,EventWaitHandleRights.FullControl,AccessControlType.Allow));
+        return EventWaitHandleAcl.Create(false,EventResetMode.AutoReset,eventName,out _,security);
+    }
+    static void RunInstance(string[] args)
+    {
         bool waitRestart=args.Contains("--wait-restart");
         string mutexName=@"Local\TimeBackup_v01_"+Environment.UserName;
+        string eventName=@"Local\TimeBackupShow_v01_"+Environment.UserName;
         Mutex? gate=null;
         bool first=false;
         for(int attempt=0;attempt<(waitRestart?50:1);attempt++){
-            gate=new Mutex(true,mutexName,out first);
+            try{gate=new Mutex(true,mutexName,out first);}
+            catch(UnauthorizedAccessException){break;}
             if(first)break;
             gate.Dispose();
             gate=null;
             if(waitRestart)Thread.Sleep(100);
         }
-        using var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\TimeBackupShow_v01_"+Environment.UserName);
-        if(!first){show.Set();return;}
+        if(!first){
+            for(int attempt=0;attempt<10;attempt++){
+                if(EventWaitHandleAcl.TryOpenExisting(eventName,EventWaitHandleRights.Modify,out var existing)){
+                    using(existing)existing.Set();
+                    return;
+                }
+                Thread.Sleep(50);
+            }
+            L10n.Load(Home);
+            throw new UnauthorizedAccessException(T("无法访问窗口通知事件","Window notification event unavailable"));
+        }
+        using var show=CreateShowEvent(eventName);
         var app=new Program{ShutdownMode=ShutdownMode.OnExplicitShutdown,instanceGate=gate};
         var wait=ThreadPool.RegisterWaitForSingleObject(show,(_,_)=>app.Dispatcher.InvokeAsync(app.ShowWindow),null,-1,false);
         app.Startup+=(_,_)=>app.Start(args.Contains("--tray"),args.Contains("--enable-vss"));
@@ -148,7 +204,12 @@ sealed partial class Program : Application
                     Save(Settings,Plan);
                     PendingNotice=T("已以管理员身份启用卷影快照（VSS）","Windows Volume Shadow Copy (VSS) enabled with Administrator privileges");
                 }
-                if(Plan.Login&&!IsRestoreOnly)TrySyncStartup(true,Plan.UseVss);
+                if(Plan.Login&&!IsRestoreOnly){
+                    try{SyncStartup(true,Plan.UseVss);}
+                    catch(Exception ex){
+                        tray.ShowBalloonTip(5000,"ReFilesForWindows",T("登录自启设置失败：","Startup configuration failed: ")+ex.Message,Forms.ToolTipIcon.Warning);
+                    }
+                }
                 Schedule();
             }
         }catch(Exception e){Plan=null;configError=e.Message;background=false;}
@@ -217,9 +278,30 @@ sealed partial class Program : Application
             try{if(File.Exists(xmlPath))File.Delete(xmlPath);}catch{}
         }
     }
-    static void RemoveElevatedStartupTask()
+    static bool ReconcileStartupTask(bool keepElevated)
     {
-        try{RunSchtasks("/Delete","/TN",ScheduledTaskName,"/F");}catch{}
+        // The scheduler API distinguishes a missing task from access denied without parsing localized output.
+        dynamic scheduler=Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service",true)!)!;
+        scheduler.Connect();
+        dynamic folder=scheduler.GetFolder(@"\");
+        try{
+            dynamic task=folder.GetTask(ScheduledTaskName);
+            string owner=task.Definition.Principal.UserId;
+            using var identity=WindowsIdentity.GetCurrent();
+            if(!string.Equals(owner,identity.User?.Value,StringComparison.OrdinalIgnoreCase)&&
+               !string.Equals(owner,identity.Name,StringComparison.OrdinalIgnoreCase))
+                throw new IOException(T("同名登录任务属于其他用户，无法修改","The logon task belongs to another user"));
+            if(keepElevated&&string.Equals((string)task.Definition.Actions.Item(1).Path,Environment.ProcessPath,StringComparison.OrdinalIgnoreCase))
+                return true;
+            folder.DeleteTask(ScheduledTaskName,0);
+        }catch(Exception ex) when(ex.HResult==unchecked((int)0x80070002)){
+            // Already absent.
+        }catch(Exception ex) when(ex is UnauthorizedAccessException or COMException){
+            throw new IOException(keepElevated
+                ?T("无法访问高权限登录任务，请以管理员身份重新保存设置。","Cannot access the elevated logon task. Save settings again as administrator.")
+                :T("无法移除高权限登录任务，请以管理员身份重新保存设置。","Cannot remove the elevated logon task. Save settings again as administrator."),ex);
+        }
+        return false;
     }
     static void SyncStartup(bool enabled,bool useVss)
     {
@@ -229,7 +311,7 @@ sealed partial class Program : Application
         if(key.GetValue(LegacyRunValueName)!=null)key.DeleteValue(LegacyRunValueName,false);
         if(!enabled){
             if(key.GetValue(RunValueName)!=null)key.DeleteValue(RunValueName,false);
-            RemoveElevatedStartupTask();
+            ReconcileStartupTask(false);
             return;
         }
         if(useVss&&ShadowSet.IsElevated){
@@ -237,13 +319,12 @@ sealed partial class Program : Application
             if(key.GetValue(RunValueName)!=null)key.DeleteValue(RunValueName,false);
             return;
         }
+        if(ReconcileStartupTask(useVss)){
+            key.DeleteValue(RunValueName,false);
+            return;
+        }
         if(!string.Equals(key.GetValue(RunValueName) as string,expected,StringComparison.OrdinalIgnoreCase))
             key.SetValue(RunValueName,expected);
-        if(ShadowSet.IsElevated)RemoveElevatedStartupTask();
-    }
-    static void TrySyncStartup(bool enabled,bool useVss)
-    {
-        try{SyncStartup(enabled,useVss);}catch{}
     }
     public bool RestartAsAdmin(bool enableVss=false)
     {
@@ -281,12 +362,14 @@ sealed partial class Program : Application
         if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;
         window.Activate();
     }
-    public void Apply(Plan p)
+    public void Apply(Plan p,bool preserveSchedule=false)
     {
         Directory.CreateDirectory(Home);
         Save(Settings,p);
-        Plan=p; failures=0; configError=null;
-        Schedule();
+        Plan=p;
+        if(!preserveSchedule)failures=0;
+        configError=null;
+        Schedule(preserveSchedule);
         try{SyncStartup(p.Login,p.UseVss);}
         catch(Exception ex){
             var warn=T("设置已保存，但登录自启设置失败：","Settings saved, but failed to update startup entry: ")+ex.Message;
@@ -320,18 +403,7 @@ sealed partial class Program : Application
         if(e.Mode!=PowerModes.Resume)return;
         Dispatcher.InvokeAsync(()=>{
             if(exiting||Plan==null||IsRestoreOnly||Plan.Minutes==0||Paused||Busy)return;
-            var now=DateTime.Now;
-            alarm.Stop();
-            if(due!=default&&now>=due){
-                due=now.AddSeconds(30);
-                alarm.Interval=TimeSpan.FromSeconds(30);
-                alarm.Start();
-            }else if(due>now){
-                alarm.Interval=due-now;
-                alarm.Start();
-            }else{
-                Schedule();
-            }
+            Schedule(preserve:true);
             Changed?.Invoke();
         });
     }
@@ -340,10 +412,13 @@ sealed partial class Program : Application
         alarm.Stop();
         if(Plan==null||IsRestoreOnly||Plan.Minutes==0||Paused||Busy)return;
         var now=DateTime.Now;
-        if(preserve&&due>now){alarm.Interval=due-now;alarm.Start();return;}
-        due=Plan.Minutes==1440?now.Date.AddHours(Plan.Hour):now.AddMinutes(Plan.Minutes);
-        if(due<=now)due=due.AddDays(1);
-        if(failures>0)due=now.AddMinutes(failures==1?5:failures==2?15:60);
+        if(preserve&&due!=default){
+            if(due<=now)due=now.AddSeconds(30);
+        }else{
+            due=Plan.Minutes==1440?now.Date.AddHours(Plan.Hour):now.AddMinutes(Plan.Minutes);
+            if(due<=now)due=due.AddDays(1);
+            if(failures>0)due=now.AddMinutes(failures==1?5:failures==2?15:60);
+        }
         alarm.Interval=due-now;
         alarm.Start();
     }
@@ -385,7 +460,7 @@ sealed partial class Program : Application
             return T($"已迁移至 {migrated.Target}",$"Migrated to {migrated.Target}");
         },taskName:T("迁移备份仓库","Repository migration"),backup:false,onBackupDone:(_,msg)=>{
             if(migrated is not Plan nextPlan)return;
-            Apply(nextPlan);
+            Apply(nextPlan,preserveSchedule:true);
             window?.ResetAndLoadHistory();
             var detail=T(
                 $"备份仓库已完整迁移并自动切换到新位置：\n{nextPlan.Target}\n\n所有历史时间点、文件版本与索引均已校验保留。\n原备份目录（{oldTarget}）未被删除，确认浏览和取回正常后，可自行手动删除原目录释放旧盘空间。",
@@ -478,12 +553,25 @@ sealed partial class Program : Application
             }
         });
     }
+    public void VerifySnapshot(Plan plan,Snapshot snapshot,LogWindow? log=null)
+    {
+        Execute(engine=>{
+            var items=Engine.Entries(Root(plan,snapshot.Id),Engine.Top(snapshot)).ToArray();
+            engine.Export(plan,snapshot,[],items,null);
+            return T($"时间点 {snapshot.Label} 完整性检查通过",$"Snapshot {snapshot.Label} integrity check passed");
+        },taskName:T("完整性检查","Integrity check"),dialogOwner:log,onBackupDone:(_,msg)=>{
+            if(log is {IsLoaded:true})MessageBox.Show(log,msg,T("完整性检查","Integrity Check"),MessageBoxButton.OK,MessageBoxImage.Information);
+            else if(window!=null)window.ShowToast(msg);
+            else tray?.ShowBalloonTip(4000,T("完整性检查","Integrity Check"),msg,Forms.ToolTipIcon.Info);
+        });
+    }
+
     public async void Execute(Func<Engine,string> job,string? taskName=null,bool backup=false,bool scheduled=false,string? copyDestination=null,bool notifyBackup=false,Action<Engine,string>? onBackupDone=null,Window? dialogOwner=null,bool quiet=false)
     {
         if(Busy||Paused)return;
         string activeName=taskName??T("任务","task");
         alarm.Stop();
-        cancel=new();
+        var currentTask=cancel=new CancellationTokenSource();
         ActiveTask=activeName;
         IsBackupTask=backup;
         IsScheduledBackup=backup&&scheduled;
@@ -493,14 +581,14 @@ sealed partial class Program : Application
         Message=T($"正在准备{activeName}…",$"Preparing {activeName}…");
         Changed?.Invoke();
         var progress=new Progress<string>(name=>{
-            if(!Busy)return;
+            if(cancel!=currentTask)return;
             var m=PercentRegex().Match(name);
             ProgressPercent=m.Success&&double.TryParse(m.Groups[1].Value,CultureInfo.InvariantCulture,out var pct)?Math.Clamp(pct,0,100):null;
             Message=name;
             Changed?.Invoke();
         });
         var detailed=backup?new Progress<EngineProgress>(info=>{
-            if(!Busy)return;
+            if(cancel!=currentTask)return;
             DetailedProgress=info;
             ProgressPercent=info.OverallPercent;
             Message=info.Message;
@@ -509,7 +597,7 @@ sealed partial class Program : Application
         var engine=new Engine(cancel.Token,backup?_=>{}:((IProgress<string>)progress).Report,()=>Paused){
             DetailedProgress=detailed==null?null:((IProgress<EngineProgress>)detailed).Report
         };
-        string? summary=null;
+        string? summary=null,failure=null;
         bool succeeded=false;
         Window? ResolveOwner()=>dialogOwner is {IsLoaded:true}?dialogOwner:window;
         try{
@@ -518,13 +606,14 @@ sealed partial class Program : Application
             if(backup)failures=0;
             if(copyDestination!=null)summary=T($"{Message}\n\n目标文件夹：\n{copyDestination}",$"{Message}\n\nDestination folder:\n{copyDestination}");
             else if(notifyBackup&&onBackupDone==null)summary=Message;
-        }catch(OperationCanceledException){Message=T("已取消，完整快照不受影响，大文件断点保留供重试","Cancelled. Existing snapshots are intact and large-file checkpoints are preserved.");}
+        }catch(OperationCanceledException ex){
+            Message=backup?T("已取消，完整快照不受影响，大文件断点保留供重试","Cancelled. Existing snapshots are intact and large-file checkpoints are preserved."):T("已取消","Cancelled");
+            if(ex.InnerException is OperationCanceledException)failure=Message=ex.Message;
+        }
         catch(Exception ex){
             if(backup)failures++;
             Message=T("任务失败：","Task failed: ")+ex.Message;
-            var owner=ResolveOwner();
-            if(owner==null)tray?.ShowBalloonTip(5000,"ReFilesForWindows",T("任务失败，请打开程序查看详情。","Task failed. Open ReFilesForWindows for details."),Forms.ToolTipIcon.Warning);
-            else if(!exiting)MessageBox.Show(owner,Message,"ReFilesForWindows",MessageBoxButton.OK,MessageBoxImage.Warning);
+            failure=Message;
         }finally{
             cancel.Dispose();cancel=null;
             ActiveTask=null;
@@ -535,6 +624,11 @@ sealed partial class Program : Application
             DetailedProgress=null;
             if(exiting)Shutdown();
             else {Schedule(!backup);Changed?.Invoke();if(backup)window?.LoadHistory();TrimMemoryIfBackground();}
+        }
+        if(failure!=null&&!exiting){
+            var owner=ResolveOwner();
+            if(scheduled||owner==null)tray?.ShowBalloonTip(5000,"ReFilesForWindows",T("任务失败，请打开程序查看详情。","Task failed. Open ReFilesForWindows for details."),Forms.ToolTipIcon.Warning);
+            else MessageBox.Show(owner,failure,"ReFilesForWindows",MessageBoxButton.OK,MessageBoxImage.Warning);
         }
         if(succeeded&&!exiting){
             var owner=ResolveOwner();

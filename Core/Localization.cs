@@ -66,6 +66,7 @@ public static class L10n
         "不支持的文件类型" or "Unsupported file type"=>T("不支持的文件类型","Unsupported file type"),
         "不支持的链接目录" or "Unsupported link folder"=>T("不支持的链接目录","Unsupported link folder"),
         "不支持的文件名" or "Unsupported file name"=>T("不支持的文件名","Unsupported file name"),
+        "不支持的目录名" or "Unsupported folder name"=>T("不支持的目录名","Unsupported folder name"),
         "文件已移除" or "File removed"=>T("文件已移除","File removed"),
         _=>kind
     };

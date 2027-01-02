@@ -81,7 +81,7 @@ public sealed partial class Engine
     {
         ct.ThrowIfCancellationRequested();
         CheckRepo(plan);
-        using var index=new DirectoryIndex(plan.Target);
+        using var index=DirectoryIndex.OpenReader(plan.Target);
         try{return index.Search(term,exact,offset,count,ct,sourceFilter);}
         catch(IOException) when(ct.IsCancellationRequested){throw new OperationCanceledException(ct);}
     }

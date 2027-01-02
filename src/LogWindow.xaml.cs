@@ -76,6 +76,7 @@ partial class LogWindow : Window
     async void LoadRunsAsync()
     {
         var seq=++runsSeq;
+        issuesSeq++;
         var plan=app.Plan;
         RepoSummary.Text=plan==null
             ?T("尚未配置备份位置，仅显示本机任务日志","Backup location not configured; showing local run logs only")
@@ -150,15 +151,11 @@ partial class LogWindow : Window
     void VerifyRunClick(object sender,RoutedEventArgs e)
     {
         if(app.Plan is not Plan plan||Runs.SelectedItem is not RunRecord r||!snapshotMap.TryGetValue(r.SnapshotId,out var s))return;
-        app.Execute(engine=>{
-            var items=Engine.Entries(Root(plan,s.Id),Engine.Top(s)).ToArray();
-            engine.Export(plan,s,[],items,null);
-            return T($"时间点 {s.Label} 完整性检查通过",$"Snapshot {s.Label} integrity check passed");
-        },taskName:T("完整性检查","Integrity check"),dialogOwner:this,onBackupDone:(_,msg)=>
-            MessageBox.Show(this,msg,T("完整性检查","Integrity Check"),MessageBoxButton.OK,MessageBoxImage.Information));
+        app.VerifySnapshot(plan,s,this);
     }
     async void RunSelected(object sender,SelectionChangedEventArgs e)
     {
+        var seq=++issuesSeq;
         UpdateVerifyState();
         if(Runs.SelectedItem is not RunRecord run){
             IssuesGrid.ItemsSource=null;
@@ -185,7 +182,6 @@ partial class LogWindow : Window
             IssueEmpty.Text=T("无法定位该时间点的备份仓库。","Unable to locate the backup repository for this snapshot.");
             return;
         }
-        var seq=++issuesSeq;
         IssueHeading.Text=T(
             $"异常文件明细 · {run.TimeText}（沿用历史 {run.Carried}，未能备份 {run.Skipped}）",
             $"File Issue Details · {run.TimeText} ({run.Carried} kept previous, {run.Skipped} skipped)");
