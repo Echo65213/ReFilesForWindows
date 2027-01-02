@@ -89,15 +89,15 @@ partial class SettingsDialog : Window
             SpeedLabel.Text=T("性能模式","Performance");
             QuotaLabel.Text=T("空间上限","Storage Cap");
             QuotaHint.Text=T("GiB · 0 不限，支持小数","GiB · 0 = unlimited, decimals OK");
-            ExcludesLabel.Text=T("后缀排除","File Excludes");
+            ExcludesLabel.Text=T("文件名（通配符）","File Wildcards");
             EditExcludesButton.Content=T("编辑…","Edit…");
-            EditExcludesButton.ToolTip=T("按后缀或路径通配符跳过文件（如 *.tmp、/src/*.txt）","Manage file extension and path wildcards (e.g. *.tmp, /src/*.txt)");
-            DirNameExcludesLabel.Text=T("通用目录","Folder Names");
+            EditExcludesButton.ToolTip=T("按前后缀、包含或路径通配符跳过文件（如 *.tmp、wos.*、~$*、/mydb/wos.*）","Manage prefix, suffix, contains & path file wildcards (e.g. *.tmp, wos.*, ~$*, /mydb/wos.*)");
+            DirNameExcludesLabel.Text=T("文件夹（全局）","Global Folders");
             EditDirNameExcludesButton.Content=T("编辑…","Edit…");
-            EditDirNameExcludesButton.ToolTip=T("按 /目录名/ 或 /a/b/ 格式跳过匹配目录（如 /target/、/a/b/ 不影响 /c/b/）","Manage /name/ or nested /a/b/ folder rules (e.g. /target/, /a/b/ won't skip /c/b/)");
-            ExcludedFoldersLabel.Text=T("指定目录","Skip Folders");
+            EditDirNameExcludesButton.ToolTip=T("按 /目录名/、/*Cache*/ 或 /a/b/ 格式全局跳过匹配文件夹（/a/b/ 不影响 /c/b/）","Manage /name/, /*Cache*/, or nested /a/b/ global folder rules (/a/b/ won't skip /c/b/)");
+            ExcludedFoldersLabel.Text=T("指定路径","Specific Paths");
             EditExcludedFoldersButton.Content=T("选择…","Select…");
-            EditExcludedFoldersButton.ToolTip=T("打开资源管理器选择要精准排除的绝对路径文件夹，不误伤其他同名目录","Pick exact folder paths in File Explorer to exclude without affecting same-named folders elsewhere");
+            EditExcludedFoldersButton.ToolTip=T("打开资源管理器选择要精准排除的具体绝对路径文件夹，不误伤其他同名目录","Pick exact folder paths in File Explorer to exclude without affecting same-named folders elsewhere");
             UpdateExcludesSummary();
             LanguageLabel.Text=T("界面语言","Language");
             LanguageHint.Text=T("切换立即生效","Applies immediately");
@@ -222,7 +222,7 @@ partial class SettingsDialog : Window
             .ToArray();
 
         if(fileRules.Length==0){
-            ExcludesSummary.Text=T("未设置后缀排除规则","No file extension exclusions");
+            ExcludesSummary.Text=T("未设置文件名（通配符）规则","No file wildcard rules");
             ExcludesSummary.ToolTip=null;
         }else{
             var preview=string.Join("; ",fileRules.Take(4));
@@ -231,7 +231,7 @@ partial class SettingsDialog : Window
             ExcludesSummary.ToolTip=string.Join(Environment.NewLine,fileRules);
         }
         if(dirRules.Length==0){
-            DirNameExcludesSummary.Text=T("未设置通用目录名规则","No folder-name rules");
+            DirNameExcludesSummary.Text=T("未设置文件夹（全局）规则","No global folder rules");
             DirNameExcludesSummary.ToolTip=null;
         }else{
             var preview=string.Join("; ",dirRules.Take(4));
@@ -240,7 +240,7 @@ partial class SettingsDialog : Window
             DirNameExcludesSummary.ToolTip=string.Join(Environment.NewLine,dirRules);
         }
         if(currentExcludedFolders.Length==0){
-            ExcludedFoldersSummary.Text=T("未指定排除文件夹","No excluded folders");
+            ExcludedFoldersSummary.Text=T("未设置指定路径","No specific paths excluded");
             ExcludedFoldersSummary.ToolTip=null;
         }else{
             var preview=currentExcludedFolders.Length==1

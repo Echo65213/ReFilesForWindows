@@ -98,7 +98,7 @@
      </DockPanel>
 
      <Grid Margin="0,0,0,12">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="124"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <TextBlock x:Name="FreqLabel" Text="备份频率" VerticalAlignment="Center" Foreground="{DynamicResource FgSecondary}"/>
       <StackPanel Grid.Column="1" Orientation="Horizontal">
        <ComboBox x:Name="Freq" Width="156" SelectionChanged="FrequencyChanged"/>
@@ -107,13 +107,13 @@
      </Grid>
 
      <Grid Margin="0,0,0,12">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="124"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <TextBlock x:Name="SpeedLabel" Text="性能模式" VerticalAlignment="Center" Foreground="{DynamicResource FgSecondary}"/>
       <ComboBox Grid.Column="1" x:Name="Speed" MinWidth="0"/>
      </Grid>
 
      <Grid Margin="0,0,0,12">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="124"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <TextBlock x:Name="QuotaLabel" Text="空间上限" VerticalAlignment="Center" Foreground="{DynamicResource FgSecondary}"/>
       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
        <TextBox x:Name="Quota" Width="104" Text="0" MaxLength="10"/>
@@ -122,8 +122,8 @@
      </Grid>
 
      <Grid Margin="0,0,0,10">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-      <TextBlock x:Name="ExcludesLabel" Text="后缀排除" VerticalAlignment="Center" Foreground="{DynamicResource FgSecondary}"/>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="124"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <TextBlock x:Name="ExcludesLabel" Text="文件名（通配符）" VerticalAlignment="Center" Foreground="{DynamicResource FgSecondary}"/>
       <DockPanel Grid.Column="1">
        <Button x:Name="EditExcludesButton" DockPanel.Dock="Right" Content="编辑…" Click="EditExcludesClick" Margin="8,0,0,0" Padding="12,5"/>
        <Border Background="{DynamicResource BgInputReadOnly}" BorderBrush="{DynamicResource BorderBase}" BorderThickness="1" CornerRadius="6" Padding="9,6">
@@ -133,8 +133,8 @@
      </Grid>
 
      <Grid Margin="0,0,0,10">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-      <TextBlock x:Name="DirNameExcludesLabel" Text="通用目录" VerticalAlignment="Center" Foreground="{DynamicResource FgSecondary}"/>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="124"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <TextBlock x:Name="DirNameExcludesLabel" Text="文件夹（全局）" VerticalAlignment="Center" Foreground="{DynamicResource FgSecondary}"/>
       <DockPanel Grid.Column="1">
        <Button x:Name="EditDirNameExcludesButton" DockPanel.Dock="Right" Content="编辑…" Click="EditDirNameExcludesClick" Margin="8,0,0,0" Padding="12,5"/>
        <Border Background="{DynamicResource BgInputReadOnly}" BorderBrush="{DynamicResource BorderBase}" BorderThickness="1" CornerRadius="6" Padding="9,6">
@@ -144,8 +144,8 @@
      </Grid>
 
      <Grid Margin="0,0,0,14">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-      <TextBlock x:Name="ExcludedFoldersLabel" Text="指定目录" VerticalAlignment="Center" Foreground="{DynamicResource FgSecondary}"/>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="124"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <TextBlock x:Name="ExcludedFoldersLabel" Text="指定路径" VerticalAlignment="Center" Foreground="{DynamicResource FgSecondary}"/>
       <DockPanel Grid.Column="1">
        <Button x:Name="EditExcludedFoldersButton" DockPanel.Dock="Right" Content="选择…" Click="EditExcludedFoldersClick" Margin="8,0,0,0" Padding="12,5"/>
        <Border Background="{DynamicResource BgInputReadOnly}" BorderBrush="{DynamicResource BorderBase}" BorderThickness="1" CornerRadius="6" Padding="9,6">
@@ -157,7 +157,7 @@
      <Separator Margin="0,0,0,12"/>
 
      <Grid Margin="0,0,0,12">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="124"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <TextBlock x:Name="LanguageLabel" Text="界面语言" VerticalAlignment="Center" Foreground="{DynamicResource FgSecondary}"/>
       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
        <ComboBox x:Name="LanguageBox" Width="180" SelectionChanged="LanguageSelectionChanged"/>
@@ -166,7 +166,7 @@
      </Grid>
 
      <Grid Margin="0,0,0,14">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="124"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <TextBlock x:Name="ThemeLabel" Text="外观主题" VerticalAlignment="Center" Foreground="{DynamicResource FgSecondary}"/>
       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
        <Border Background="{DynamicResource SegmentTrackBg}" BorderBrush="{DynamicResource BorderBase}" BorderThickness="1" CornerRadius="17" Padding="3" Height="34">
@@ -191,16 +191,16 @@
      <CheckBox x:Name="Login" Content="开机自动启动"/>
 
      <Grid Margin="0,12,0,0">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="124"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <TextBlock x:Name="InUseLabel" Text="占用文件" VerticalAlignment="Center" Foreground="{DynamicResource FgSecondary}"/>
       <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
        <RadioButton x:Name="SkipInUse" GroupName="InUseMode" Content="跳过被占用文件" Margin="0,2,18,2" Click="VssChanged"/>
        <RadioButton x:Name="UseVss" GroupName="InUseMode" Content="启用卷影快照（VSS）" Margin="0,2,0,2" Click="VssChanged"/>
       </WrapPanel>
      </Grid>
-     <TextBlock x:Name="VssDescription" Foreground="{DynamicResource FgMuted}" FontSize="12" Margin="104,5,0,0" TextWrapping="Wrap" LineHeight="18"/>
+     <TextBlock x:Name="VssDescription" Foreground="{DynamicResource FgMuted}" FontSize="12" Margin="124,5,0,0" TextWrapping="Wrap" LineHeight="18"/>
 
-     <Border x:Name="VssAdminBanner" Visibility="Collapsed" Margin="104,8,0,0" Padding="10,7" CornerRadius="6" BorderThickness="1">
+     <Border x:Name="VssAdminBanner" Visibility="Collapsed" Margin="124,8,0,0" Padding="10,7" CornerRadius="6" BorderThickness="1">
       <DockPanel>
        <Button x:Name="RestartAdminButton" DockPanel.Dock="Right" Content="以管理员重启" Click="RestartAdminClick" Padding="9,3" FontSize="12" Margin="8,0,0,0" Visibility="Collapsed"/>
        <TextBlock x:Name="VssAdminText" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>

@@ -66,31 +66,31 @@ partial class ExcludesDialog : Window
     void ApplyLanguage()
     {
         Title=T("编辑排除规则","Edit Exclusion Rules");
-        HeadingText.Text=T("排除规则（按后缀名、通用目录名或指定具体文件夹跳过）","Exclusion Rules (File Extensions, Folder Names, or Specific Folders)");
+        HeadingText.Text=T("排除规则（按文件名通配符、全局文件夹或指定路径跳过）","Exclusion Rules (File Wildcards, Global Folders, or Specific Paths)");
 
-        FileSearchBox.Tag=T("筛选后缀或路径通配符规则…","Filter extension or path wildcard rules…");
-        FileRuleInput.Tag=T("输入后缀或路径通配符，如 *.bak、/src/*.txt（支持分号批量添加）","Enter extension or path wildcard, e.g. *.bak, /src/*.txt (semicolon OK)");
+        FileSearchBox.Tag=T("筛选文件名或路径通配符规则…","Filter filename or path wildcard rules…");
+        FileRuleInput.Tag=T("支持前后缀、包含与路径通配，如 *.bak、wos.*、~$*、*cache*、/mydb/wos.*（分号批量添加）","Prefix, suffix, contains & path wildcards: *.bak, wos.*, ~$*, *cache*, /mydb/wos.* (semicolon OK)");
         FileNewButton.Content=T("新建","New");
         FileEditButton.Content=T("编辑","Edit");
         FileDeleteButton.Content=T("删除","Delete");
         FileDefaultsButton.Content=T("恢复默认","Restore Defaults");
-        FileDefaultsButton.ToolTip=T("将本页重置为程序内置的默认后缀 / 文件名排除规则（不影响其他标签页）","Reset this tab to built-in default file extension / filename rules (other tabs unaffected)");
+        FileDefaultsButton.ToolTip=T("将本页重置为程序内置的默认文件名（通配符）排除规则（不影响其他标签页）","Reset this tab to built-in default file wildcard rules (other tabs unaffected)");
         FileClearButton.Content=T("清空本页","Clear Tab");
         FileCancelEditButton.Content=T("取消","Cancel");
 
-        DirSearchBox.Tag=T("筛选通用目录名或多级目录规则…","Filter folder-name or nested folder rules…");
-        DirRuleInput.Tag=T("输入目录名或多级目录，如 /target/、/a/b/ 或 a/b（自动补齐前后 /）","Enter folder name or nested path, e.g. /target/, /a/b/, or a/b (auto-wrapped with /…/)");
+        DirSearchBox.Tag=T("筛选全局文件夹或多级目录规则…","Filter global or nested folder rules…");
+        DirRuleInput.Tag=T("输入文件夹名或多级目录，如 /target/、/*Cache*/、/a/b/ 或 a/b（自动补齐前后 /）","Enter folder name or nested path, e.g. /target/, /*Cache*/, /a/b/, or a/b (auto-wrapped with /…/)");
         DirNewButton.Content=T("新建","New");
         DirEditButton.Content=T("编辑","Edit");
         DirDeleteButton.Content=T("删除","Delete");
         DirDefaultsButton.Content=T("恢复默认","Restore Defaults");
-        DirDefaultsButton.ToolTip=T("将本页重置为程序内置的默认通用目录排除规则（不影响其他标签页）","Reset this tab to built-in default folder-name rules (other tabs unaffected)");
+        DirDefaultsButton.ToolTip=T("将本页重置为程序内置的默认文件夹（全局）排除规则（不影响其他标签页）","Reset this tab to built-in default global folder rules (other tabs unaffected)");
         DirClearButton.Content=T("清空本页","Clear Tab");
         DirCancelEditButton.Content=T("取消","Cancel");
 
-        FolderSearchBox.Tag=T("筛选已排除的文件夹路径…","Filter excluded folder paths…");
+        FolderSearchBox.Tag=T("筛选已排除的指定路径…","Filter excluded specific paths…");
         AddFolderButton.Content=T("＋ 添加文件夹…","＋ Add Folder…");
-        AddFolderButton.ToolTip=T("打开资源管理器选择要精准排除的文件夹（支持多选）","Open File Explorer to select specific folders to exclude (multi-select supported)");
+        AddFolderButton.ToolTip=T("打开资源管理器选择要精准排除的具体文件夹路径（支持多选）","Open File Explorer to select exact folder paths to exclude (multi-select supported)");
         RemoveFolderButton.Content=T("移除选中","Remove");
         ClearFoldersButton.Content=T("清空本页","Clear Tab");
 
@@ -102,18 +102,18 @@ partial class ExcludesDialog : Window
 
     void UpdateTabHeadersAndSummary()
     {
-        ExtensionsTab.Header=T($"后缀 / 文件名 ({fileRules.Count})",$"Extensions / Names ({fileRules.Count})");
-        DirNamesTab.Header=T($"通用目录名 ({dirRules.Count})",$"Folder Names ({dirRules.Count})");
-        FoldersTab.Header=T($"指定文件夹 ({folders.Count})",$"Specific Folders ({folders.Count})");
-        CountText.Text=T($"{fileRules.Count} 条后缀 · {dirRules.Count} 个通用目录 · {folders.Count} 个指定目录",
-                         $"{fileRules.Count} file · {dirRules.Count} folder-name · {folders.Count} specific");
+        ExtensionsTab.Header=T($"文件名（通配符） ({fileRules.Count})",$"File Wildcards ({fileRules.Count})");
+        DirNamesTab.Header=T($"文件夹（全局） ({dirRules.Count})",$"Global Folders ({dirRules.Count})");
+        FoldersTab.Header=T($"指定路径 ({folders.Count})",$"Specific Paths ({folders.Count})");
+        CountText.Text=T($"{fileRules.Count} 条文件名 · {dirRules.Count} 个全局文件夹 · {folders.Count} 个指定路径",
+                         $"{fileRules.Count} file · {dirRules.Count} global folder · {folders.Count} specific path");
         SyntaxHint.Text=ModeTabs.SelectedIndex switch{
-            1=>T("支持单级（/target/）或多级目录（/a/b/，不匹配 /c/b/），支持 * 和 ?；自动补齐前后斜杠。只想跳过某一个绝对路径请用「指定文件夹」。",
-                 "Supports single (/target/) or nested (/a/b/, will not match /c/b/) folders with * and ?; slashes are added automatically. Use Specific Folders for one exact path."),
-            2=>T("仅跳过此处通过资源管理器指定的绝对路径文件夹及其子内容，不会影响其他位置的同名文件夹。",
-                 "Skips only the exact absolute folder paths listed here (and their contents) without affecting same-named folders elsewhere."),
-            _=>T("支持全局后缀/文件名（如 *.tmp、~$*）及多级路径通配符（如 /src/*.txt，仅跳过 src 下的 .txt）。双击可编辑。",
-                 "Supports global patterns (*.tmp, ~$*) and nested path wildcards (/src/*.txt skips .txt only under src). Double-click to edit.")
+            1=>T("对所有来源生效，支持单级（/node_modules/、/target/）、通配（/*Cache*/）或多级目录（/a/b/，不匹配 /c/b/），自动补齐前后 /。\n只想跳过某一个绝对路径请切到「指定路径」；分号可批量添加，双击可编辑。",
+                 "Applies across all sources: single (/node_modules/, /target/), wildcard (/*Cache*/), or nested (/a/b/, skips /c/b/); slashes added automatically.\nUse Specific Paths for one exact folder path; semicolons batch-add, double-click to edit."),
+            2=>T("仅跳过此处选定的具体绝对路径文件夹及其子内容，不影响其他位置的同名目录。\n如需精准排除某目录下的文件（如单张表），请在「文件名（通配符）」写 /mydb/wos.*。",
+                 "Skips only the exact absolute folder paths listed here (and their contents) without affecting same-named folders elsewhere.\nTo exclude files inside one folder, use File Wildcards such as /mydb/wos.*."),
+            _=>T("支持 * 和 ?（不区分大小写），前后缀皆可：后缀 *.tmp · 前缀 wos.* / ~$* · 包含 *cache* · 精准 Thumbs.db\n限定目录：/mydb/wos.* 或 /src/*.txt（仅跳过该目录下匹配文件）；分号可批量添加，双击可编辑。",
+                 "Supports * and ? (case-insensitive): suffix *.tmp · prefix wos.* / ~$* · contains *cache* · exact Thumbs.db\nFolder-scoped: /mydb/wos.* or /src/*.txt (matches only under that folder); semicolons batch-add, double-click to edit.")
         };
     }
 
@@ -144,14 +144,18 @@ partial class ExcludesDialog : Window
             :fileRules.Where(r=>r.Contains(filter,StringComparison.OrdinalIgnoreCase)).ToList();
         var rows=visible.Select(r=>new RuleRow(
             r,
-            r.Contains('/')?T("路径通配符","Path Wildcard"):T("后缀/通配符","Extension / Name")
+            r.Contains('/')
+                ?T("路径通配符","Path Wildcard")
+                :r.IndexOfAny(['*','?'])>=0
+                    ?T("通配符","Wildcard")
+                    :T("精准文件名","Exact Name")
         )).ToArray();
         FileRulesList.ItemsSource=rows;
         FileEmptyHint.Visibility=rows.Length==0?Visibility.Visible:Visibility.Collapsed;
         FileEmptyHint.Text=fileRules.Count==0
-            ?T("当前没有任何后缀 / 文件通配符规则。\n可在下方输入如 *.tmp、/src/*.txt，或点击右侧「恢复默认」。",
-               "No file extension or path wildcard rules.\nAdd patterns like *.tmp or /src/*.txt below, or click \"Restore Defaults\" on the right.")
-            :T("没有匹配的后缀或路径规则","No matching rules");
+            ?T("当前没有任何文件名（通配符）排除规则。\n可在下方输入如 *.tmp、wos.*、~$* 或 /mydb/wos.*，或点击右侧「恢复默认」。",
+               "No file wildcard rules.\nAdd patterns like *.tmp, wos.*, ~$*, or /mydb/wos.* below, or click \"Restore Defaults\" on the right.")
+            :T("没有匹配的文件名或路径规则","No matching rules");
         FileClearButton.IsEnabled=fileRules.Count>0;
         FileDefaultsButton.IsEnabled=!IsSameRuleSet(fileRules,Storage.DefaultFileExcludes);
         if(selectPattern!=null){
@@ -344,8 +348,8 @@ partial class ExcludesDialog : Window
     {
         if(IsSameRuleSet(fileRules,Storage.DefaultFileExcludes))return;
         if(fileRules.Count>0&&MessageBox.Show(this,
-            T("确定将本页恢复为默认后缀 / 文件名排除规则吗？本页的自定义修改将被替换（不影响其他标签页）。",
-              "Restore this tab to built-in file extension / filename defaults? Custom rules on this tab will be replaced (other tabs unaffected)."),
+            T("确定将本页恢复为默认文件名（通配符）排除规则吗？本页的自定义修改将被替换（不影响其他标签页）。",
+              "Restore this tab to built-in file wildcard defaults? Custom rules on this tab will be replaced (other tabs unaffected)."),
             T("恢复默认规则","Restore Defaults"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.Yes)!=MessageBoxResult.Yes)return;
         fileRules.Clear();
         fileRules.AddRange(Storage.DefaultFileExcludes);
@@ -359,9 +363,9 @@ partial class ExcludesDialog : Window
     {
         if(fileRules.Count==0)return;
         if(MessageBox.Show(this,
-            T("确定清空本页全部后缀 / 文件名排除规则吗？（不影响「通用目录名」和「指定文件夹」，可随时点「恢复默认」还原。）",
-              "Clear all file extension / filename rules on this tab? (Folder Names and Specific Folders are not affected.)"),
-            T("清空后缀排除规则","Clear Extension Rules"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            T("确定清空本页全部文件名（通配符）规则吗？（不影响「文件夹（全局）」和「指定路径」，可随时点「恢复默认」还原。）",
+              "Clear all file wildcard rules on this tab? (Global Folders and Specific Paths are not affected.)"),
+            T("清空文件名规则","Clear File Rules"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         fileRules.Clear();
         editingFileOriginal=null;
         FileRuleInput.Clear();
@@ -384,9 +388,9 @@ partial class ExcludesDialog : Window
         DirRulesList.ItemsSource=rows;
         DirEmptyHint.Visibility=rows.Length==0?Visibility.Visible:Visibility.Collapsed;
         DirEmptyHint.Text=dirRules.Count==0
-            ?T("当前没有任何通用目录排除规则。\n可在下方输入如 /target/ 或 /a/b/（不匹配 /c/b/），或点击右侧「恢复默认」。",
-               "No global folder rules.\nEnter names like /target/ or /a/b/ below (slashes are added automatically), or click \"Restore Defaults\".")
-            :T("没有匹配的通用目录规则","No matching folder rules");
+            ?T("当前没有任何文件夹（全局）排除规则。\n可在下方输入如 /target/、/*Cache*/ 或 /a/b/（不匹配 /c/b/），或点击右侧「恢复默认」。",
+               "No global folder rules.\nEnter names like /target/, /*Cache*/, or /a/b/ below (slashes are added automatically), or click \"Restore Defaults\".")
+            :T("没有匹配的全局文件夹规则","No matching folder rules");
         DirClearButton.IsEnabled=dirRules.Count>0;
         DirDefaultsButton.IsEnabled=!IsSameRuleSet(dirRules,Storage.DefaultDirExcludes);
         if(selectPattern!=null){
@@ -460,8 +464,8 @@ partial class ExcludesDialog : Window
             int idx=dirRules.FindIndex(r=>string.Equals(r,editingDirOriginal,StringComparison.OrdinalIgnoreCase));
             var first=parsed[0];
             if(LooksLikeFileExtensionRule(first)){
-                errors.Add(T($"{first}：看起来是文件后缀通配符（这里仅匹配目录，不会排除文件），请在「后缀 / 文件名」页添加",
-                             $"{first}: looks like a file extension wildcard (this tab matches folders only); add it in Extensions / Names"));
+                errors.Add(T($"{first}：看起来是文件通配符（这里仅匹配文件夹，不会排除文件），请在「文件名（通配符）」页添加",
+                             $"{first}: looks like a file wildcard (this tab matches folders only); add it in File Wildcards"));
             }else{
                 var (normFirst,err)=Storage.ValidateDirNameExclude(first);
                 if(normFirst==null){
@@ -517,8 +521,8 @@ partial class ExcludesDialog : Window
             var (normFile,fileErr)=Storage.ValidateFileExclude(item);
             if(normFile!=null){
                 var ask=MessageBox.Show(this,
-                    T($"「{item}」看起来是文件后缀通配符；当前页只匹配文件夹，写在这里不会排除文件。\n\n是否自动改为添加到「后缀 / 文件名」标签页？",
-                      $"\"{item}\" looks like a file extension wildcard. This tab matches folders only and won't exclude files.\n\nMove it to the Extensions / Names tab instead?"),
+                    T($"「{item}」看起来是文件通配符；当前页只匹配文件夹，写在这里不会排除文件。\n\n是否自动改为添加到「文件名（通配符）」标签页？",
+                      $"\"{item}\" looks like a file wildcard. This tab matches folders only and won't exclude files.\n\nMove it to the File Wildcards tab instead?"),
                     T("规则类型提示","Rule Type Tip"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.Yes);
                 if(ask==MessageBoxResult.Yes){
                     if(!fileRules.Any(r=>string.Equals(r,normFile,StringComparison.OrdinalIgnoreCase)))
@@ -572,8 +576,8 @@ partial class ExcludesDialog : Window
     {
         if(IsSameRuleSet(dirRules,Storage.DefaultDirExcludes))return;
         if(dirRules.Count>0&&MessageBox.Show(this,
-            T("确定将本页恢复为默认通用目录排除规则吗？本页的自定义修改将被替换（不影响其他标签页）。",
-              "Restore this tab to built-in folder-name defaults? Custom rules on this tab will be replaced (other tabs unaffected)."),
+            T("确定将本页恢复为默认文件夹（全局）排除规则吗？本页的自定义修改将被替换（不影响其他标签页）。",
+              "Restore this tab to built-in global folder defaults? Custom rules on this tab will be replaced (other tabs unaffected)."),
             T("恢复默认规则","Restore Defaults"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.Yes)!=MessageBoxResult.Yes)return;
         dirRules.Clear();
         dirRules.AddRange(Storage.DefaultDirExcludes);
@@ -587,9 +591,9 @@ partial class ExcludesDialog : Window
     {
         if(dirRules.Count==0)return;
         if(MessageBox.Show(this,
-            T("确定清空本页全部通用目录名规则吗？（不影响「后缀 / 文件名」和「指定文件夹」，可随时点「恢复默认」还原。）",
-              "Clear all global folder-name rules on this tab? (Extensions / Names and Specific Folders are not affected.)"),
-            T("清空通用目录名规则","Clear Folder-Name Rules"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            T("确定清空本页全部文件夹（全局）规则吗？（不影响「文件名（通配符）」和「指定路径」，可随时点「恢复默认」还原。）",
+              "Clear all global folder rules on this tab? (File Wildcards and Specific Paths are not affected.)"),
+            T("清空全局文件夹规则","Clear Global Folder Rules"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         dirRules.Clear();
         editingDirOriginal=null;
         DirRuleInput.Clear();
@@ -705,9 +709,9 @@ partial class ExcludesDialog : Window
     {
         if(folders.Count==0)return;
         if(MessageBox.Show(this,
-            T("确定清空本页全部指定排除文件夹吗？（不影响「后缀 / 文件名」和「通用目录名」。）",
-              "Clear all specific excluded folders? (Extensions / Names and Folder Names are not affected.)"),
-            T("清空排除文件夹","Clear Excluded Folders"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            T("确定清空本页全部指定路径吗？（不影响「文件名（通配符）」和「文件夹（全局）」。）",
+              "Clear all specific excluded paths? (File Wildcards and Global Folders are not affected.)"),
+            T("清空指定路径","Clear Specific Paths"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         folders.Clear();
         RefreshFoldersList();
     }

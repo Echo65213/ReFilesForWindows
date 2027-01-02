@@ -23,14 +23,14 @@
 
 ## Download
 
-| v1.0.9 downloads | When to choose it |
+| v1.10.0 downloads | When to choose it |
 | --- | --- |
-| **Installer** · [Download EXE](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.0.9/ReFilesForWindows-1.0.9-Setup-win-x64.exe) | Use the Start menu to open the app and Windows Settings to uninstall it. |
-| **Portable** · [Download EXE](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.0.9/ReFilesForWindows-1.0.9-Portable-win-x64.exe) | Try the app with a single EXE or run it from a folder of your choice. |
+| **Installer** · [Download EXE](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.10.0/ReFilesForWindows-1.10.0-Setup-win-x64.exe) | Use the Start menu to open the app and Windows Settings to uninstall it. |
+| **Portable** · [Download EXE](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.10.0/ReFilesForWindows-1.10.0-Portable-win-x64.exe) | Try the app with a single EXE or run it from a folder of your choice. |
 
 Both editions include the .NET 10 runtime. Before upgrading, wait for any backup to finish and exit the old version from the system tray. Then run the new installer or replace the portable EXE. The footer in Settings shows the version currently running.
 
-[All releases](https://github.com/Echo65213/ReFilesForWindows/releases) · [SHA-256 manifest](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.0.9/SHA256SUMS.txt) · [Changelog](CHANGELOG.md)
+[All releases](https://github.com/Echo65213/ReFilesForWindows/releases) · [SHA-256 manifest](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.10.0/SHA256SUMS.txt) · [Changelog](CHANGELOG.md)
 
 > [!NOTE]
 > The release binaries are unsigned. If Windows shows “Windows protected your PC,” confirm that the download came from this repository's GitHub Release and compare it against `SHA256SUMS.txt`. See the [FAQ](#faq) for the verification command.
@@ -46,7 +46,7 @@ Both editions include the .NET 10 runtime. Before upgrading, wait for any backup
 | **📄 Open or copy an older file** | Double-click to open a verified read-only copy in the Windows default app. Use **Copy to…** to keep a separate copy, or **Restore from Backup Drive…** on a new PC to mount an existing drive right away. |
 | **🗂 Organize sources** | Drag folders in the sidebar to reorder them. Release to save the display order or press Esc to cancel. Removed sources with retained history are marked **Stopped** and can be hidden. |
 | **💽 Set a storage cap and migrate** | Set a quota in GiB to prune the oldest snapshots when needed. Use **Migrate…** to copy and verify the repository and rebuild its index on a new drive. |
-| **⚙ Exclusions, themes, and language** | Split into file/path wildcards (`*.tmp`, `/src/*.txt`), global/nested folder rules (`/target/`, `/a/b/`), and exact-path folders picked in File Explorer. Supports dual progress bars, Simplified Chinese or English, and Light, Dark, or the Windows theme. |
+| **⚙ Exclusions, themes, and language** | Split into File Wildcards (`*.tmp`, `wos.*`, `/mydb/wos.*`), Global Folders (`/target/`, `/a/b/`), and Specific Paths picked in File Explorer. Supports dual progress bars, Simplified Chinese or English, and Light, Dark, or the Windows theme. |
 
 ## First backup
 
@@ -103,7 +103,7 @@ Actual throughput varies with your hardware and files. The engine uses streaming
 Download the app and `SHA256SUMS.txt` from the GitHub Release. Run this command in your download folder and compare the output with the checksum next to the matching filename in the manifest. If the hashes differ, download the file again from the release page.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\ReFilesForWindows-1.0.9-Setup-win-x64.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\ReFilesForWindows-1.10.0-Setup-win-x64.exe'
 ```
 
 Replace the example filename with the file you downloaded. A matching checksum confirms the file matches the release manifest. You can also build the installer locally using the instructions below.

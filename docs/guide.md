@@ -1,6 +1,6 @@
-# ReFilesForWindows 技术与操作指南（1.0.9）
+# ReFilesForWindows 技术与操作指南（1.10.0）
 
-运行 `artifacts/ReFilesForWindows-1.0.9-免安装版.exe`（或使用 `artifacts/ReFilesForWindows-1.0.9-安装版.exe` 安装，均已内置 .NET 10 运行时），要求 **Windows 10（1809 及以上）或 Windows 11 x64** 与本地 NTFS 分区。应用直接调用系统 `winsqlite3.dll`，无数据库服务或第三方 NuGet 依赖。升级或覆盖运行前请先退出旧版托盘进程。从网页下载的新版本首次运行若出现 Windows SmartScreen 蓝框提示（个人开源项目未购买商业代码签名证书），核对 `SHA256SUMS.txt` 后点击「更多信息 → 仍要运行」或右键「属性 → 解除锁定」即可。
+运行 `artifacts/ReFilesForWindows-1.10.0-免安装版.exe`（或使用 `artifacts/ReFilesForWindows-1.10.0-安装版.exe` 安装，均已内置 .NET 10 运行时），要求 **Windows 10（1809 及以上）或 Windows 11 x64** 与本地 NTFS 分区。应用直接调用系统 `winsqlite3.dll`，无数据库服务或第三方 NuGet 依赖。升级或覆盖运行前请先退出旧版托盘进程。从网页下载的新版本首次运行若出现 Windows SmartScreen 蓝框提示（个人开源项目未购买商业代码签名证书），核对 `SHA256SUMS.txt` 后点击「更多信息 → 仍要运行」或右键「属性 → 解除锁定」即可。
 
 本机配置与状态文件独立保存在 `%LOCALAPPDATA%\TimeBackup\`：
 

@@ -312,7 +312,7 @@ public static partial class Storage
             return (null,L10n.T("目录规则不能为空","Folder rule cannot be empty"));
         var trimmed=raw.Trim();
         if(Path.IsPathFullyQualified(trimmed))
-            return (null,L10n.T("绝对路径请使用「指定文件夹」标签页选择","Use the Specific Folders tab for absolute folder paths"));
+            return (null,L10n.T("绝对路径请使用「指定路径」标签页选择","Use the Specific Paths tab for absolute folder paths"));
         if(HasBadExcludeChars(trimmed))
             return (null,L10n.T("目录名包含无效字符（不能包含 < > \" | : 等字符，也不要加引号）","Folder name contains invalid characters (< > \" | : or quotes are not allowed)"));
         if(trimmed.Contains("**",StringComparison.Ordinal))
@@ -340,13 +340,13 @@ public static partial class Storage
             return (null,L10n.T("规则不能为空","Rule cannot be empty"));
         var trimmed=raw.Trim();
         if(Path.IsPathFullyQualified(trimmed))
-            return (null,L10n.T("绝对路径请使用「指定文件夹」标签页选择","Use the Specific Folders tab for absolute paths"));
+            return (null,L10n.T("绝对路径请使用「指定路径」标签页选择","Use the Specific Paths tab for absolute paths"));
         if(HasBadExcludeChars(trimmed))
             return (null,L10n.T("规则包含无效字符（不能包含 < > \" | : 等字符，也不要加引号）","Rule contains invalid characters (< > \" | : or quotes are not allowed)"));
         if(trimmed.Contains("**",StringComparison.Ordinal))
-            return (null,L10n.T("不支持 ** 跨多层通配；全局匹配请写 *.txt，限定目录请写 /src/*.txt","\"**\" is not supported; use *.txt globally or /src/*.txt for a specific folder"));
+            return (null,L10n.T("不支持 ** 跨多层通配；全局匹配请写 *.txt 或 wos.*，限定目录请写 /mydb/wos.*","\"**\" is not supported; use *.txt or wos.* globally, or /mydb/wos.* for a specific folder"));
         if(IsDirNameExclude(trimmed))
-            return (null,L10n.T("以 / 结尾的目录规则请在「通用目录名」标签页设置","Use the Folder Names tab for folder rules ending with /"));
+            return (null,L10n.T("以 / 结尾的文件夹规则请在「文件夹（全局）」标签页设置","Use the Global Folders tab for folder rules ending with /"));
         var inner=trimmed.TrimStart('/','\\');
         if(inner.Length==0)
             return (null,L10n.T("规则格式不完整，请输入如 *.tmp 或 /src/*.txt","Incomplete rule; enter a pattern such as *.tmp or /src/*.txt"));

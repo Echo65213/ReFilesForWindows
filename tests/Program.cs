@@ -587,6 +587,13 @@ Check(IsExcluded("~$季度报表.docx",false,DefaultExcludes)&&
       NormalizeDirNameExclude(@"D:\a\b")==null&&
       NormalizeFileExclude("src\\*.txt")=="/src/*.txt"&&
       NormalizeFileExclude("/src/*.txt")=="/src/*.txt"&&
+      NormalizeFileExclude("wos.*")=="wos.*"&&
+      NormalizeFileExclude("/mydb/wos.*")=="/mydb/wos.*"&&
+      IsExcluded("wos.MYD",false,["wos.*"])&&
+      IsExcluded("wos.frm",false,["wos.*"])&&
+      !IsExcluded("wos_log.MYD",false,["wos.*"])&&
+      IsExcluded("wos.MYI",false,["/mydb/wos.*"],null,@"D:\mysql\mydb\wos.MYI")&&
+      !IsExcluded("wos.MYI",false,["/mydb/wos.*"],null,@"D:\mysql\other\wos.MYI")&&
       ValidateFileExclude("**/*.txt").Error!=null&&
       ValidateFileExclude("*.*").Error!=null&&
       ValidateFileExclude("*.").Error!=null&&
