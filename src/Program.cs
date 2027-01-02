@@ -278,6 +278,21 @@ sealed partial class Program : Application
             try{if(File.Exists(xmlPath))File.Delete(xmlPath);}catch{}
         }
     }
+    static bool IsCurrentUser(string? owner,WindowsIdentity identity)
+    {
+        if(string.IsNullOrWhiteSpace(owner))return false;
+        var currentSid=identity.User;
+        if(currentSid!=null&&string.Equals(owner,currentSid.Value,StringComparison.OrdinalIgnoreCase))return true;
+        if(string.Equals(owner,identity.Name,StringComparison.OrdinalIgnoreCase))return true;
+        if(currentSid!=null){
+            try{
+                if(owner.StartsWith("S-1-",StringComparison.OrdinalIgnoreCase))
+                    return new SecurityIdentifier(owner).Equals(currentSid);
+                return ((SecurityIdentifier)new NTAccount(owner).Translate(typeof(SecurityIdentifier))).Equals(currentSid);
+            }catch(Exception ex) when(ex is IdentityNotMappedException or ArgumentException or SystemException){}
+        }
+        return false;
+    }
     static bool ReconcileStartupTask(bool keepElevated)
     {
         // The scheduler API distinguishes a missing task from access denied without parsing localized output.
@@ -286,10 +301,9 @@ sealed partial class Program : Application
         dynamic folder=scheduler.GetFolder(@"\");
         try{
             dynamic task=folder.GetTask(ScheduledTaskName);
-            string owner=task.Definition.Principal.UserId;
+            string? owner=task.Definition.Principal.UserId;
             using var identity=WindowsIdentity.GetCurrent();
-            if(!string.Equals(owner,identity.User?.Value,StringComparison.OrdinalIgnoreCase)&&
-               !string.Equals(owner,identity.Name,StringComparison.OrdinalIgnoreCase))
+            if(!IsCurrentUser(owner,identity))
                 throw new IOException(T("同名登录任务属于其他用户，无法修改","The logon task belongs to another user"));
             if(keepElevated&&string.Equals((string)task.Definition.Actions.Item(1).Path,Environment.ProcessPath,StringComparison.OrdinalIgnoreCase))
                 return true;

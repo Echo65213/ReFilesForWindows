@@ -12,18 +12,6 @@
    <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="LineHeight" Value="24"/>
    <Setter Property="Foreground" Value="{DynamicResource FgSecondary}"/>
   </Style>
-  <Style TargetType="TabItem">
-   <Setter Property="Foreground" Value="{DynamicResource FgPrimary}"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
-    <Border Name="Frame" Padding="12,8" Margin="0,0,4,8" CornerRadius="5" Background="Transparent">
-     <ContentPresenter ContentSource="Header" HorizontalAlignment="Center"/>
-    </Border>
-    <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="{DynamicResource BgHover}"/></Trigger>
-     <Trigger Property="IsSelected" Value="True"><Setter TargetName="Frame" Property="Background" Value="{DynamicResource BgSelected}"/><Setter Property="Foreground" Value="{DynamicResource FgSelected}"/></Trigger>
-    </ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
-  </Style>
  </Window.Resources>
  <DockPanel Margin="16">
   <TextBlock x:Name="FooterHint" DockPanel.Dock="Bottom" Margin="4,10,4,0" FontSize="12" Foreground="{DynamicResource FgMuted}"/>

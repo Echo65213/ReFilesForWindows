@@ -1,6 +1,6 @@
 # ReFilesForWindows 项目协作指南
 
-适用于工程根目录及子目录。本文按 `v1.0.6` 的代码核对。后续改动以当前工作树、构建脚本和测试为准，版本记录见 [CHANGELOG](CHANGELOG.md)。
+适用于工程根目录及子目录。本文按 `v1.1.0` 的代码核对。后续改动以当前工作树、构建脚本和测试为准，版本记录见 [CHANGELOG](CHANGELOG.md)。
 
 ## 开始工作
 
@@ -28,17 +28,17 @@
 
 ## 排除规则
 
-- 三类规则分开编辑。文件名、后缀和通用目录规则存入 `Plan.Excludes`，指定文件夹的规范化绝对路径存入 `Plan.ExcludedFolders`。`Excludes == null` 使用 `DefaultExcludes`，空数组保留用户主动清空的结果。当前默认列表不包含 `/target/` 与 `/out/`。
+- 三类规则分开编辑，设置页与编辑弹窗统一命名为「文件名（通配符）」「文件夹（全局）」「指定路径」（英文 `File Wildcards`、`Global Folders`、`Specific Paths`）。文件名、后缀和通用目录规则存入 `Plan.Excludes`，指定文件夹的规范化绝对路径存入 `Plan.ExcludedFolders`。`Excludes == null` 使用 `DefaultExcludes`，空数组保留用户主动清空的结果。当前默认列表不包含 `/target/` 与 `/out/`。
 - 单段规则按名称匹配。多段规则从逻辑路径末尾逐段匹配，前导斜杠不代表备份来源根。例如 `/src/*.txt` 也会匹配更深层 `src` 目录直属的 `.txt` 文件。指定文件夹按绝对路径比较，命中目录时跳过整棵子树。
-- 编辑和保存规则时复用 `ValidateFileExclude`、`ValidateDirNameExclude`、`NormalizeExcludedFolders`。保留对 `**`、空路径段、`.`、`..` 和可排除全部内容的规则的提示或拦截。修改匹配行为时核对 `IsExcluded` 与预编译 `ExcludeMatcher` 的一致性。
+- 编辑和保存规则时复用 `ValidateFileExclude`、`ValidateDirNameExclude`、`NormalizeExcludedFolders` 与 `IsUniversalExclude`。保留对 `**`、空路径段、`.`、`..` 和可排除全部内容的规则（含 `/*/*`、`/*/*.*`）的提示或拦截。修改匹配行为时核对 `IsExcluded` 与预编译 `ExcludeMatcher` 的一致性。界面文案、帮助、文档与测试中的示例一律使用通用占位符（如 `table1.*`、`/mydb/table1.*`），禁止带入真实业务表名或个人路径。
 
 ## 备份写入顺序与失败边界
 
-- 入口校验本地 NTFS、路径隔离、目录身份和仓库标识。持有目标目录句柄与写锁，复核来源身份。来源根、目标及仓库内部路径继续拒绝重解析点。`Plan.UseVss` 默认为 `false`，以管理员身份首次配置时界面默认勾选。使用 VSS 需管理员权限，创建失败要明确报告。保留 COM 线程归属、超时和快照释放。
+- 入口校验本地 NTFS、路径隔离、目录身份和仓库标识。持有目标目录句柄与写锁，复核来源身份。来源根、目标及仓库内部路径继续拒绝重解析点。占用文件处理为「跳过被占用文件 / 启用卷影快照（VSS）」互斥二选一，`Plan.UseVss` 默认为 `false`，首次配置固定默认选跳过（不按管理员身份隐式预勾选）。使用 VSS 需管理员权限，创建失败要明确报告。保留 COM 线程归属、超时和快照释放。
 - `BackupCore` 建立暂存区并执行 `Recover` 和 `Collect`。每轮都会先用 `PrecheckDir` 遍历来源，统计未排除文件数，再用 `Walk` 正式扫描。配额大于零时，同一次预扫描估算来源正文大小下限，最终用量仍取决于对象、命名流、索引和日志。预扫描保留暂停与取消检查，且和 `Walk` 共用 `ExcludeMatcher`，以原始逻辑路径匹配规则，用 VSS 映射路径读取文件系统。
 - **来源内部链接目录**先匹配排除规则。未排除的目录联接、目录符号链接等重解析点在预检与正式遍历时均静默跳过，不进入外部目标、不增加 `skipped` 也不记为异常（`Localization.cs` 保留历史「不支持的链接目录」英文映射）。文件重解析点走单文件处理。不能把普通目录读取失败一律当成可跳过的链接。
 - `BackupFile` 对可重试问题分批处理，重试等待预算由本轮共享。区分确认删除与暂时无法读取。可隔离的文件异常有旧版本则沿用，无旧版本则跳过并写异常明细。仓库损坏、目标 I/O 错误、配额不足不能降为单文件警告。
-- 增量单位为整个文件。正文与 NTFS 命名流都参与内容判断和校验。复用不可变历史对象前核对身份和状态。`verified` 也缓存小文件的校验结果，结合备份对象 ChangeTime 和 7–28 天复核时间使用。保留流式 I/O、池化缓冲、限速、暂停和取消检查。大文件断点以 64 MiB 为检查点间隔，续传先验证前缀，未提交断点不可出现在时间轴。
+- 增量单位为整个文件。正文与 NTFS 命名流都参与内容判断和校验。复用不可变历史对象前核对身份和状态。`verified` 也缓存小文件的校验结果，结合备份对象 ChangeTime 和 7–28 天复核时间使用。保留流式 I/O、池化缓冲、限速、暂停和取消检查。大文件断点以 64 MiB 为检查点间隔，续传先验证前缀，未提交断点不可出现在时间轴。`FinishCache` 删除 `.resume` 断点硬链接期间须用 `OpenReadAllowDelete` 锁住已发布对象并校验 `expectedFileId`，仅当清理前已命中校验缓存且硬链接数降为 1 时刷新 `verified` 时间戳；备份启动时由 `CleanInterruptedBackup` 回收中断残留的 `.staging` 与已发布 `.resume` 硬链接。
 - 提交顺序为 `Begin → Walk → Seal → PlanRetention → 保存 snapshot.json → 复核仓库和取消状态 → MarkPending → Publish → Commit`。提交后再清标记并回收。此时清理发生 I/O 或权限错误应报告已提交且待清理，避免把已发布快照当作失败重试。
 - 配额 `0` 表示不限。保存设置不触发淘汰。本轮变动或最少一份快照放不下时拒绝本轮。累计超限按最早时间点开始淘汰，最后一个引用消失后才能回收对象。磁盘还要给暂存、断点和 WAL 留余量。
 
@@ -53,7 +53,7 @@
 
 - 「从备份盘恢复…」调用 `Storage.OpenExisting`。它验证本地 NTFS、`repository.json` 和目录身份，并返回来源为空、无定时计划、不开启自启的 `Plan`。保持 `Configure` 对普通备份计划至少一个来源的要求。
 - `Program.IsRestoreOnly` 以计划存在且来源为空为准。此模式支持历史浏览、全局搜索、校验、预览与复制。主窗口、托盘、定时和唤醒不得触发备份，`BackupCore` 也在获取写锁之前拒绝空来源。添加来源并应用设置后可继续备份。
-- 正常浏览使用仓库索引。`History` 和 `Issues` 可在索引缺失或存在待发布标记时持写锁执行重放，`HistorySources` 也可能升级旧索引。以仅恢复模式挂载时同样要考虑这些写入，并保留相应的日志、标记和身份校验。
+- 正常浏览使用仓库索引，所有校验与读取路径一律以当前挂载的仓库 `target` 为准，禁止依赖历史快照头中的 `Plan.Target`。`OpenHistory` 和 `OpenReader` 统一处理缺失索引重建（建库前先写 `publishing` 标记）与 v3/v4 自动升级；以仅恢复模式挂载时同样要考虑这些写入，并保留相应的日志、标记和身份校验。
 
 ## 时间轴、搜索和取回
 
@@ -69,8 +69,8 @@
 - 主窗口关闭后托盘继续运行。手动和定时任务共用 `Program.Execute` 的互斥、暂停、取消、进度和收尾。`Schedule` 在无计划、仅恢复、手动模式、暂停或忙碌时不安排定时器。每日计划用本地时间，失败退避为 5、15、60 分钟。唤醒时已错过的任务延后 30 秒。
 - 备份总进度按文件数显示，已处理数包括新复制、复用、沿用旧版本和因文件异常跳过的项。当前文件进度单独显示文件名、百分比与速度。任务栏同步总进度，预扫描使用不确定状态。保留 `EngineProgress.Scanning` 与 `Finalizing`，文件计数到 100% 后仍须等待快照提交成功才能报告备份完成。
 - `Apply` 先保存计划并调度，再同步登录自启。同步失败应说明设置已保存。`SyncStartup` 通常使用当前用户 Run 项和 `--tray`。开启自启及 VSS 且已经提权时，改用 `schtasks.exe` 注册 `ReFilesForWindows` 高权限登录任务。调整时检查普通与提权模式切换、关闭自启、卸载及权限不足时的残留。
-- `%LOCALAPPDATA%\TimeBackup` 存放 `settings-v3.json`、`runs-v3.jsonl`、`paused-v3`、`language-v3`、`theme-v3`、`vss-tip-dismissed-v3`、`source-order-v1.json`。本机运行记录与仓库快照异常分开维护。预览位于 `%TEMP%\ReFilesForWindows-Preview`。不要提交配置、私有路径、日志、数据库或打包产物。
-- 用户文案使用 `L10n.T` 和现有语言切换机制，异常类型同步检查英文映射。共用样式优先放入 `ThemeResources.xaml`。检查浅色、深色、跟随系统、英文长文本、空提示命中测试、像素滚动和大列表虚拟化。关闭窗口释放绑定和事件订阅，保留 `TrimMemoryIfBackground` 的触发条件。大批量 I/O 不进入 UI 线程。
+- `%LOCALAPPDATA%\TimeBackup` 存放 `settings-v3.json`、`runs-v3.jsonl`、`paused-v3`、`language-v3`、`theme-v3`、`source-order-v1.json`。本机运行记录与仓库快照异常分开维护。预览位于 `%TEMP%\ReFilesForWindows-Preview`。不要提交配置、私有路径、日志、数据库或打包产物。
+- 用户文案使用 `L10n.T` 和现有语言切换机制，异常类型同步检查英文映射。共用控件样式（含 `TabControl`、`TabItem`、`RadioButton` 等）统一放入 `ThemeResources.xaml`，避免弹窗在深色模式下退回 WPF 默认浅色模板。检查浅色、深色、跟随系统、英文长文本、空提示命中测试、像素滚动和大列表虚拟化。关闭窗口释放绑定和事件订阅，保留 `TrimMemoryIfBackground` 的触发条件。大批量 I/O 不进入 UI 线程。
 
 ## 验证与交付
 
@@ -112,7 +112,7 @@ dotnet tests/bin/Release/net10.0-windows/Tests.dll
 
 ### 2. 发版前静态检查（防 CI 失败）
 
-- **PowerShell 字符串转义陷阱**：`.github/workflows/release.yml` 使用 `shell: pwsh`。双引号字符串中**禁止写 `\"`**（PowerShell 的转义符是反引号 `` ` ``，不是 `\`），英文引号直接写单引号 `'...'` 或 `` `" ``。
+- **PowerShell 字符串转义陷阱**：`.github/workflows/release.yml` 使用 `shell: pwsh`。双引号字符串中**禁止写 `\"`**（PowerShell 的转义符是反引号 `` ` ``，不是 `\`），英文引号直接写单引号 `'...'` 或 `` `" ``；字面 `$`（如 `~$*`）必须转义为 `` `$ ``，字面反引号必须双写为 `` `` ``。
 - **校验 `release.yml` 语法与 `.iss` BOM**：改完上述文件后、提交推送前，在本地执行校验：
   - 使用 `[System.Management.Automation.Language.Parser]::ParseInput` 检查 `.github/workflows/release.yml` 中每段 `run: |` 的 PowerShell 脚本，确认语法错误数为 `0`。
   - 检查 `installer/ReFilesForWindows.iss` 前 3 字节为 `0xEF 0xBB 0xBF`（UTF-8 BOM）。
