@@ -37,10 +37,6 @@ Check(ValidateFileExclude("/*/*").Error!=null&&ValidateFileExclude("/*/*.*").Err
         Reject(()=>History(opened).ToArray(),"快照头被锁时重建失败");
     Check(File.Exists(DirectoryIndex.Pending(moved))&&History(opened).Count()==2&&!File.Exists(DirectoryIndex.Pending(moved)),
         "快照头解锁后浏览自动重试索引重建");
-    Directory.Move(dbDir,dbDir+"_second");
-    using(var empty=new DirectoryIndex(moved,true))empty.ClearPending();
-    Check(HistorySources(opened,default).Length==3&&History(opened).Count()==2,
-        "旧版遗留的无标记空索引可在仅恢复模式下自动重建");
 }
 {
     var src=Dir("OfflineSrc");
@@ -639,22 +635,24 @@ File.Delete(exFileNamedModules);
 var exSnapDeleteOnly=Job().Backup(exPlan);
 Check(exSnapDeleteOnly.HasChanges&&exSnapDeleteOnly.Copied==0&&exSnapDeleteOnly.Linked==1,"仅删除文件的快照 HasChanges 为 true");
 
-// Built-in default exclusions split into file extensions + global /name/ cache folders, while leaving /target/ and /out/ opt-in.
-Check(IsExcluded("~$季度报表.docx",false,DefaultExcludes)&&
-      IsExcluded("movie.td",false,DefaultExcludes)&&
-      IsExcluded("a.pyc",false,DefaultExcludes)&&
-      IsExcluded("Main.class",false,DefaultExcludes)&&
-      IsExcluded("Thumbs.db",false,DefaultExcludes)&&
-      IsExcluded("node_modules",true,DefaultExcludes)&&
-      IsExcluded("obj",true,DefaultExcludes)&&
-      IsExcluded("CacheClip",true,DefaultExcludes)&&
-      IsExcluded("Catalog Previews.lrdata",true,DefaultExcludes)&&
-      !IsExcluded("node_modules",false,DefaultExcludes)&&
-      !IsExcluded("target",true,DefaultExcludes)&&
-      !IsExcluded("out",true,DefaultExcludes)&&
-      IsExcluded("target",true,["/target/"])&&
-      !IsExcluded("target",false,["/target/"])&&
-      IsExcluded("target",true,["/target"])&&
+// Built-in folder defaults include /target/ while /out/ stays opt-in.
+var defaultMatcher=new ExcludeMatcher(DefaultExcludes);
+Check(defaultMatcher.Matches("~$季度报表.docx",false)&&
+      defaultMatcher.Matches("movie.td",false)&&
+      defaultMatcher.Matches("a.pyc",false)&&
+      defaultMatcher.Matches("Main.class",false)&&
+      defaultMatcher.Matches("Thumbs.db",false)&&
+      defaultMatcher.Matches("node_modules",true)&&
+      defaultMatcher.Matches("obj",true)&&
+      defaultMatcher.Matches("CacheClip",true)&&
+      defaultMatcher.Matches("Catalog Previews.lrdata",true)&&
+      !defaultMatcher.Matches("node_modules",false)&&
+      defaultMatcher.Matches("target",true,@"D:\Work\module\target")&&
+      !defaultMatcher.Matches("target",false,@"D:\Work\module\target")&&
+      !defaultMatcher.Matches("out",true)&&
+      new ExcludeMatcher(["/target/"]).Matches("target",true)&&
+      !new ExcludeMatcher(["/target/"]).Matches("target",false)&&
+      new ExcludeMatcher(["/target"]).Matches("target",true)&&
       NormalizeDirNameExclude("target")=="/target/"&&
       NormalizeDirNameExclude("/target/")=="/target/"&&
       NormalizeDirNameExclude("node_modules/")=="/node_modules/"&&
@@ -665,11 +663,11 @@ Check(IsExcluded("~$季度报表.docx",false,DefaultExcludes)&&
       NormalizeFileExclude("/src/*.txt")=="/src/*.txt"&&
       NormalizeFileExclude("table1.*")=="table1.*"&&
       NormalizeFileExclude("/mydb/table1.*")=="/mydb/table1.*"&&
-      IsExcluded("table1.MYD",false,["table1.*"])&&
-      IsExcluded("table1.frm",false,["table1.*"])&&
-      !IsExcluded("table1_log.MYD",false,["table1.*"])&&
-      IsExcluded("table1.MYI",false,["/mydb/table1.*"],null,@"D:\mysql\mydb\table1.MYI")&&
-      !IsExcluded("table1.MYI",false,["/mydb/table1.*"],null,@"D:\mysql\other\table1.MYI")&&
+      new ExcludeMatcher(["table1.*"]).Matches("table1.MYD",false)&&
+      new ExcludeMatcher(["table1.*"]).Matches("table1.frm",false)&&
+      !new ExcludeMatcher(["table1.*"]).Matches("table1_log.MYD",false)&&
+      new ExcludeMatcher(["/mydb/table1.*"]).Matches("table1.MYI",false,@"D:\mysql\mydb\table1.MYI")&&
+      !new ExcludeMatcher(["/mydb/table1.*"]).Matches("table1.MYI",false,@"D:\mysql\other\table1.MYI")&&
       ValidateFileExclude("**/*.txt").Error!=null&&
       ValidateFileExclude("*.*").Error!=null&&
       ValidateFileExclude("*.").Error!=null&&
@@ -680,10 +678,10 @@ Check(IsExcluded("~$季度报表.docx",false,DefaultExcludes)&&
       ValidateDirNameExclude("/a/**/b/").Error!=null&&
       ValidateDirNameExclude("/a//b/").Error!=null&&
       ValidateDirNameExclude("../b/").Error!=null&&
-      !IsExcluded("character.obj",false,DefaultExcludes)&&
-      !IsExcluded("季度报表.docx",false,DefaultExcludes)&&
-      !IsExcluded("Program.cs",false,DefaultExcludes)&&
-      !IsExcluded("Cargo.lock",false,DefaultExcludes),"默认排除、多级路径规范化及无效通配符校验全部准确");
+      !defaultMatcher.Matches("character.obj",false)&&
+      !defaultMatcher.Matches("季度报表.docx",false)&&
+      !defaultMatcher.Matches("Program.cs",false)&&
+      !defaultMatcher.Matches("Cargo.lock",false),"默认排除、多级路径规范化及无效通配符校验全部准确");
 
 // Multi-level folder (/a/b/ skips a/b but keeps c/b) and multi-level file wildcard (/src/*.txt skips src/*.txt but keeps other/*.txt & root .txt).
 var multiExSrc=Dir("MultiExSrc");
@@ -726,10 +724,11 @@ File.WriteAllText(Path.Combine(exFolderSrc,"keep.txt"),"root-ok");
 File.WriteAllText(Path.Combine(exProjATarget,"a.txt"),"skip-a");
 File.WriteAllBytes(Path.Combine(exProjATargetNested,"huge.bin"),new byte[512*1024]);
 File.WriteAllText(Path.Combine(exProjBTarget,"b.txt"),"keep-b");
+var exWithoutGlobalTarget=DefaultExcludes.Where(rule=>rule!="/target/").ToArray();
 var exFolderPlan=Configure(exFolderRepo,[exFolderSrc],0,20,false) with {
     Speed=2,
     QuotaBytes=20*1024*1024, // 20 MiB quota exercises PrecheckDir alongside ExcludedFolders
-    Excludes=DefaultExcludes,
+    Excludes=exWithoutGlobalTarget,
     ExcludedFolders=[exProjATarget.ToUpperInvariant()+"\\"]
 };
 var exFolderSnap=Job().Backup(exFolderPlan);
@@ -745,12 +744,19 @@ File.WriteAllBytes(Path.Combine(exProjATargetNested,"huge.bin"),new byte[4*1024*
 var exTightPlan=Configure(exTightRepo,[exFolderSrc],0,20,false) with {
     Speed=2,
     QuotaBytes=2*1024*1024, // Smaller than excluded 4 MiB file, larger than kept files + metadata
-    Excludes=DefaultExcludes,
+    Excludes=exWithoutGlobalTarget,
     ExcludedFolders=[exProjATarget]
 };
 var exTightSnap=Job().Backup(exTightPlan);
 Check(!exTightSnap.Partial&&exTightSnap.Copied==2&&At(exTightSnap,@"ExcludeFolderSrc\projB\target\b.txt")!=""&&At(exTightSnap,@"ExcludeFolderSrc\projA\target\nested\huge.bin")=="",
       "配额预检与正式遍历均精准跳过指定绝对路径排除目录");
+var exGlobalTargetPlan=Configure(Dir("DefaultTargetRepo"),[exFolderSrc],0,20,false) with {QuotaBytes=2<<20};
+var exGlobalTargetSnap=Job().Backup(exGlobalTargetPlan);
+Check(!exGlobalTargetSnap.Partial&&exGlobalTargetSnap.Copied==1&&
+      At(exGlobalTargetSnap,@"ExcludeFolderSrc\keep.txt")!=""&&
+      At(exGlobalTargetSnap,@"ExcludeFolderSrc\projA\target\nested\huge.bin")==""&&
+      At(exGlobalTargetSnap,@"ExcludeFolderSrc\projB\target\b.txt")=="",
+      "新计划的默认全局规则在预检和备份中跳过各处 target 子目录");
 for(int r=0;r<10;r++){
     var repeated=SearchHistory(searchPlan,"a.txt",true,0,10,default);
     if(repeated.Length!=6)throw new Exception("连续搜索结果不一致");
@@ -1012,39 +1018,21 @@ Check(IsBlockedPreviewExtension("run.exe")&&IsBlockedPreviewExtension("script.ps
     var medEntrySize=new Entry("archive.zip",false,500L*1048576L,DateTime.UtcNow,"","").Size;
     Check(bigEntrySize=="2.00 GB"&&medEntrySize=="500.0 MB","大文件大小单位自动升级至 GB 显示");
 
-    // Pre-compiled ExcludeMatcher parity with IsExcluded (file patterns, multi-level file/folder wildcards, /name/ rules, and exact folder paths).
-    string[] sampleRules=[..DefaultExcludes,"/target/","/a/b/","/src/*.txt","  ","*.custom","ExactFile.bin","/*CacheDir/"];
+    string[] sampleRules=[..DefaultExcludes,"/a/b/","/src/*.txt","  ","*.custom","ExactFile.bin","/*CacheDir/"];
     string[] sampleFolders=[@"D:\IdeaProjects\Foo\out\",@"d:\work\temp_dir"];
     var matcher=new ExcludeMatcher(sampleRules,sampleFolders);
-    (string Name,bool IsDir,string? FullPath)[] probes=[
-        ("target",true,@"D:\Work\target"),("target",false,@"D:\Work\target"),
-        ("b",true,@"D:\Work\a\b"),("b",true,@"D:\Work\c\b"),("b",false,@"D:\Work\a\b"),
-        ("hello.txt",false,@"D:\Work\src\hello.txt"),("hello.txt",false,@"D:\Work\other\hello.txt"),("hello.cs",false,@"D:\Work\src\hello.cs"),
-        ("out",true,@"D:\IdeaProjects\Foo\out"),("out",true,@"D:\IdeaProjects\Bar\out"),("out",false,@"D:\IdeaProjects\Foo\out"),
-        ("temp_dir",true,@"D:\Work\TEMP_DIR\"),("temp_dir",true,@"D:\Other\temp_dir"),
-        ("demo.tmp",false,@"D:\Work\demo.tmp"),("a.custom",false,@"D:\Work\a.custom"),("EXACTFILE.BIN",false,@"D:\Work\EXACTFILE.BIN"),
-        ("MyCacheDir",true,@"D:\Work\MyCacheDir"),("MyCacheDir",false,@"D:\Work\MyCacheDir"),
-        ("Thumbs.db",false,@"D:\Work\Thumbs.db"),("readme.md",false,@"D:\Work\readme.md"),("src",true,@"D:\Work\src")
+    (string Name,bool IsDir,string Path,bool Expected)[] probes=[
+        ("target",true,@"D:\Work\target",true),("target",false,@"D:\Work\target",false),
+        ("b",true,@"D:\Work\a\b",true),("b",true,@"D:\Work\c\b",false),("b",false,@"D:\Work\a\b",false),
+        ("hello.txt",false,@"D:\Work\src\hello.txt",true),("hello.txt",false,@"D:\Work\other\hello.txt",false),("hello.cs",false,@"D:\Work\src\hello.cs",false),
+        ("out",true,@"D:\IdeaProjects\Foo\out",true),("out",true,@"D:\IdeaProjects\Bar\out",false),("out",false,@"D:\IdeaProjects\Foo\out",false),
+        ("temp_dir",true,@"D:\Work\TEMP_DIR\",true),("temp_dir",true,@"D:\Other\temp_dir",false),
+        ("demo.tmp",false,@"D:\Work\demo.tmp",true),("a.custom",false,@"D:\Work\a.custom",true),("EXACTFILE.BIN",false,@"D:\Work\EXACTFILE.BIN",true),
+        ("MyCacheDir",true,@"D:\Work\MyCacheDir",true),("MyCacheDir",false,@"D:\Work\MyCacheDir",false),
+        ("Thumbs.db",false,@"D:\Work\Thumbs.db",true),("readme.md",false,@"D:\Work\readme.md",false),("src",true,@"D:\Work\src",false)
     ];
-    bool parity=probes.All(x=>matcher.Matches(x.Name,x.IsDir,x.FullPath)==IsExcluded(x.Name,x.IsDir,sampleRules,sampleFolders,x.FullPath));
-    Check(parity&&
-          matcher.Matches("b",true,@"D:\Work\a\b")&&
-          !matcher.Matches("b",true,@"D:\Work\c\b")&&
-          !matcher.Matches("b",false,@"D:\Work\a\b")&&
-          matcher.Matches("hello.txt",false,@"D:\Work\src\hello.txt")&&
-          !matcher.Matches("hello.txt",false,@"D:\Work\other\hello.txt")&&
-          !matcher.Matches("hello.cs",false,@"D:\Work\src\hello.cs")&&
-          matcher.Matches("target",true,@"D:\Work\target")&&
-          !matcher.Matches("target",false,@"D:\Work\target")&&
-          matcher.Matches("out",true,@"D:\IdeaProjects\Foo\out")&&
-          !matcher.Matches("out",true,@"D:\IdeaProjects\Bar\out")&&
-          !matcher.Matches("out",false,@"D:\IdeaProjects\Foo\out")&&
-          matcher.Matches("temp_dir",true,@"D:\Work\TEMP_DIR\")&&
-          matcher.Matches("MyCacheDir",true,@"D:\Work\MyCacheDir")&&
-          !matcher.Matches("MyCacheDir",false,@"D:\Work\MyCacheDir")&&
-          matcher.Matches("demo.tmp",false,@"D:\Work\demo.tmp")&&
-          !matcher.Matches("readme.md",false,@"D:\Work\readme.md"),
-          "预编译排除匹配器与静态排除规则在后缀、多级路径通配符、/a/b/ 与指定绝对路径目录用例上完全一致");
+    Check(probes.All(x=>matcher.Matches(x.Name,x.IsDir,x.Path)==x.Expected),
+        "生产排除匹配器覆盖后缀、多级路径、目录通配符和指定绝对路径");
     Check(SameSource(new Source(@"D:\Work","Work","ID-1"),new Source(@"D:\Other","Other","ID-1"))&&
           SameSource(new Source(@"D:\Work","Work",""),new Source(@"d:\work","work",""))&&
           !SameSource(new Source(@"D:\Work","Work","ID-1"),new Source(@"D:\Other","Other","ID-2")),
@@ -1078,9 +1066,6 @@ Check(IsBlockedPreviewExtension("run.exe")&&IsBlockedPreviewExtension("script.ps
           juncEntries.Length==1&&juncEntries[0].Name=="normal.txt"&&
           juncIssues.Length==0&&!juncSnap2.Partial&&!juncSnap2.HasChanges,
           "来源内部联接目录静默安全跳过，不追踪外部目标也不产生异常或假变化");
-    L10n.SetLanguage(L10n.English);
-    Check(L10n.IssueKind("不支持的链接目录")=="Unsupported link folder","英文模式下历史联接目录异常类型仍可正常翻译");
-    L10n.SetLanguage(L10n.Chinese);
 
     // Restore-only mode: OpenExisting opens a backup repository without local settings or source folders.
     Reject(()=>OpenExisting(Dir("NotARepo")),"非备份仓库目录无法以恢复模式打开");

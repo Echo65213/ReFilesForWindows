@@ -28,7 +28,7 @@
  <TabControl x:Name="ModeTabs" ItemContainerStyle="{StaticResource ButtonTabItem}" SelectionChanged="ModeTabChanged">
   <!-- Tab 1: File extension & filename wildcard exclusions -->
   <TabItem x:Name="ExtensionsTab">
-   <Grid Margin="2,10,2,2">
+   <Grid x:Name="RuleEditor" Margin="2,10,2,2">
     <Grid.ColumnDefinitions>
      <ColumnDefinition Width="*"/>
      <ColumnDefinition Width="12"/>
@@ -37,92 +37,50 @@
 
     <Border Grid.Column="0" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderBase}" BorderThickness="1" CornerRadius="8" Padding="12">
      <DockPanel>
-      <TextBox x:Name="FileSearchBox" DockPanel.Dock="Top" Margin="0,0,0,8" TextChanged="FileSearchChanged"/>
+      <TextBox x:Name="RuleSearchBox" DockPanel.Dock="Top" Margin="0,0,0,8" TextChanged="RuleSearchChanged"/>
       <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
-       <Button x:Name="FileCancelEditButton" DockPanel.Dock="Right" Visibility="Collapsed" Click="FileCancelEditClick" Margin="6,0,0,0" Padding="10,5" FontSize="12"/>
-       <Button x:Name="FileCommitButton" DockPanel.Dock="Right" Click="FileCommitClick" Margin="6,0,0,0" Padding="14,5" Background="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentFg}"/>
-       <TextBox x:Name="FileRuleInput" KeyDown="FileInputKeyDown"/>
+       <Button x:Name="CancelEditButton" DockPanel.Dock="Right" Visibility="Collapsed" Click="CancelRuleEditClick" Margin="6,0,0,0" Padding="10,5" FontSize="12"/>
+       <Button x:Name="CommitButton" DockPanel.Dock="Right" Click="CommitRulesClick" Margin="6,0,0,0" Padding="14,5" Background="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentFg}"/>
+       <TextBox x:Name="RuleInput" KeyDown="RuleInputKeyDown"/>
       </DockPanel>
       <Border Background="{DynamicResource BgInput}" BorderBrush="{DynamicResource BorderControl}" BorderThickness="1" CornerRadius="6">
        <Grid>
-        <ListBox x:Name="FileRulesList" local:SmoothScroll.Enable="True" ScrollViewer.CanContentScroll="False" SelectionMode="Extended" Background="Transparent" Foreground="{DynamicResource FgPrimary}" BorderThickness="0" Padding="4"
-                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="FileSelectionChanged"
-                 MouseDoubleClick="FileRulesDoubleClick" KeyDown="FileRulesKeyDown">
+        <ListBox x:Name="RulesList" local:SmoothScroll.Enable="True" ScrollViewer.CanContentScroll="False" SelectionMode="Extended" Background="Transparent" Foreground="{DynamicResource FgPrimary}" BorderThickness="0" Padding="4"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="RuleSelectionChanged"
+                 MouseDoubleClick="RulesDoubleClick" KeyDown="RulesKeyDown">
          <ListBox.ItemTemplate><DataTemplate>
           <DockPanel ToolTip="{Binding Pattern}">
            <Border DockPanel.Dock="Right" Background="{DynamicResource BgBadge}" CornerRadius="3" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
             <TextBlock Text="{Binding TypeBadge}" FontSize="11" Foreground="{DynamicResource FgMuted}"/>
            </Border>
-           <TextBlock Text="&#xE8A5;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource FileIconBrush}" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center"/>
+           <TextBlock x:Name="RuleIcon" Text="&#xE8A5;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource FileIconBrush}" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center"/>
            <TextBlock Text="{Binding Pattern}" FontFamily="Consolas, Segoe UI, Microsoft YaHei UI" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
           </DockPanel>
+          <DataTemplate.Triggers>
+           <DataTrigger Binding="{Binding IsFolder}" Value="True">
+            <Setter TargetName="RuleIcon" Property="Text" Value="&#xE8B7;"/>
+            <Setter TargetName="RuleIcon" Property="Foreground" Value="{DynamicResource FolderIconBrush}"/>
+           </DataTrigger>
+          </DataTemplate.Triggers>
          </DataTemplate></ListBox.ItemTemplate>
         </ListBox>
-        <TextBlock x:Name="FileEmptyHint" Foreground="{DynamicResource FgHint}" FontSize="13" TextAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Margin="16" TextWrapping="Wrap"/>
+        <TextBlock x:Name="EmptyHint" Foreground="{DynamicResource FgHint}" FontSize="13" TextAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Margin="16" TextWrapping="Wrap"/>
        </Grid>
       </Border>
      </DockPanel>
     </Border>
 
     <StackPanel Grid.Column="2" VerticalAlignment="Top">
-     <Button x:Name="FileNewButton" Click="FileNewClick" Margin="0,0,0,8"/>
-     <Button x:Name="FileEditButton" Click="FileEditClick" IsEnabled="False" Margin="0,0,0,8"/>
-     <Button x:Name="FileDeleteButton" Click="FileDeleteClick" IsEnabled="False" Margin="0,0,0,12"/>
+     <Button x:Name="NewButton" Click="NewRuleClick" Margin="0,0,0,8"/>
+     <Button x:Name="EditButton" Click="EditRuleClick" IsEnabled="False" Margin="0,0,0,8"/>
+     <Button x:Name="DeleteButton" Click="DeleteRuleClick" IsEnabled="False" Margin="0,0,0,12"/>
      <Separator Margin="0,0,0,12"/>
-     <Button x:Name="FileDefaultsButton" Click="FileAddDefaultsClick" Margin="0,0,0,8"/>
-     <Button x:Name="FileClearButton" Click="FileClearClick" Foreground="{DynamicResource DangerFg}" BorderBrush="{DynamicResource DangerBorder}"/>
+     <Button x:Name="DefaultsButton" Click="RestoreRuleDefaultsClick" Margin="0,0,0,8"/>
+     <Button x:Name="ClearButton" Click="ClearRulesClick" Foreground="{DynamicResource DangerFg}" BorderBrush="{DynamicResource DangerBorder}"/>
     </StackPanel>
    </Grid>
   </TabItem>
-
-  <!-- Tab 2: Global folder-name exclusions (/name/) -->
-  <TabItem x:Name="DirNamesTab">
-   <Grid Margin="2,10,2,2">
-    <Grid.ColumnDefinitions>
-     <ColumnDefinition Width="*"/>
-     <ColumnDefinition Width="12"/>
-     <ColumnDefinition Width="138"/>
-    </Grid.ColumnDefinitions>
-
-    <Border Grid.Column="0" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderBase}" BorderThickness="1" CornerRadius="8" Padding="12">
-     <DockPanel>
-      <TextBox x:Name="DirSearchBox" DockPanel.Dock="Top" Margin="0,0,0,8" TextChanged="DirSearchChanged"/>
-      <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
-       <Button x:Name="DirCancelEditButton" DockPanel.Dock="Right" Visibility="Collapsed" Click="DirCancelEditClick" Margin="6,0,0,0" Padding="10,5" FontSize="12"/>
-       <Button x:Name="DirCommitButton" DockPanel.Dock="Right" Click="DirCommitClick" Margin="6,0,0,0" Padding="14,5" Background="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentFg}"/>
-       <TextBox x:Name="DirRuleInput" KeyDown="DirInputKeyDown"/>
-      </DockPanel>
-      <Border Background="{DynamicResource BgInput}" BorderBrush="{DynamicResource BorderControl}" BorderThickness="1" CornerRadius="6">
-       <Grid>
-        <ListBox x:Name="DirRulesList" local:SmoothScroll.Enable="True" ScrollViewer.CanContentScroll="False" SelectionMode="Extended" Background="Transparent" Foreground="{DynamicResource FgPrimary}" BorderThickness="0" Padding="4"
-                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="DirSelectionChanged"
-                 MouseDoubleClick="DirRulesDoubleClick" KeyDown="DirRulesKeyDown">
-         <ListBox.ItemTemplate><DataTemplate>
-          <DockPanel ToolTip="{Binding Pattern}">
-           <Border DockPanel.Dock="Right" Background="{DynamicResource BgBadge}" CornerRadius="3" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
-            <TextBlock Text="{Binding TypeBadge}" FontSize="11" Foreground="{DynamicResource FgMuted}"/>
-           </Border>
-           <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource FolderIconBrush}" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center"/>
-           <TextBlock Text="{Binding Pattern}" FontFamily="Consolas, Segoe UI, Microsoft YaHei UI" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-          </DockPanel>
-         </DataTemplate></ListBox.ItemTemplate>
-        </ListBox>
-        <TextBlock x:Name="DirEmptyHint" Foreground="{DynamicResource FgHint}" FontSize="13" TextAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Margin="16" TextWrapping="Wrap"/>
-       </Grid>
-      </Border>
-     </DockPanel>
-    </Border>
-
-    <StackPanel Grid.Column="2" VerticalAlignment="Top">
-     <Button x:Name="DirNewButton" Click="DirNewClick" Margin="0,0,0,8"/>
-     <Button x:Name="DirEditButton" Click="DirEditClick" IsEnabled="False" Margin="0,0,0,8"/>
-     <Button x:Name="DirDeleteButton" Click="DirDeleteClick" IsEnabled="False" Margin="0,0,0,12"/>
-     <Separator Margin="0,0,0,12"/>
-     <Button x:Name="DirDefaultsButton" Click="DirAddDefaultsClick" Margin="0,0,0,8"/>
-     <Button x:Name="DirClearButton" Click="DirClearClick" Foreground="{DynamicResource DangerFg}" BorderBrush="{DynamicResource DangerBorder}"/>
-    </StackPanel>
-   </Grid>
-  </TabItem>
+  <TabItem x:Name="DirNamesTab"/>
 
   <!-- Tab 3: Specific absolute folder path exclusions -->
   <TabItem x:Name="FoldersTab">

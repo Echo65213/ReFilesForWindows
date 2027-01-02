@@ -60,7 +60,6 @@ sealed partial class Program : Application
     public string? PendingNotice {get;set;}
     const string RunKeyPath=@"Software\Microsoft\Windows\CurrentVersion\Run";
     const string RunValueName="ReFilesForWindows";
-    const string LegacyRunValueName="ReFilesForWindowns";
     const string ScheduledTaskName="ReFilesForWindows";
 
     [STAThread]
@@ -324,7 +323,6 @@ sealed partial class Program : Application
         if(string.IsNullOrWhiteSpace(Environment.ProcessPath))return null;
         string expected="\""+Environment.ProcessPath+"\" --tray";
         using var key=Registry.CurrentUser.CreateSubKey(RunKeyPath);
-        if(key.GetValue(LegacyRunValueName)!=null)key.DeleteValue(LegacyRunValueName,false);
         if(enabled&&useVss){
             bool elevated=ShadowSet.IsElevated;
             if(elevated)InstallElevatedStartupTask(Environment.ProcessPath);

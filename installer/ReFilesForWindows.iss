@@ -1,6 +1,6 @@
 ﻿; ReFilesForWindows Inno Setup 6 Bilingual Installer Script (zh-CN / en-US)
 #ifndef AppVersion
-  #define AppVersion "1.1.1"
+  #define AppVersion "1.1.2"
 #endif
 #ifndef StageDir
   #define StageDir "..\artifacts\.installer-stage"
@@ -80,18 +80,11 @@ Filename: "{app}\ReFilesForWindows.exe"; Description: "{cm:LaunchApp}"; Flags: n
 function StopRunningApp(): Boolean;
 var
   ResultCode: Integer;
-  AppName: String;
-  I: Integer;
 begin
   Result := False;
-  for I := 0 to 1 do
-  begin
-    if I = 0 then AppName := 'ReFilesForWindows.exe'
-    else AppName := 'ReFilesForWindowns.exe';
-    if not Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM ' + AppName + ' /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then Exit;
-    { 128 means no matching process. }
-    if (ResultCode <> 0) and (ResultCode <> 128) then Exit;
-  end;
+  if not Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM ReFilesForWindows.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then Exit;
+  { 128 means no matching process. }
+  if (ResultCode <> 0) and (ResultCode <> 128) then Exit;
   Sleep(400);
   Result := True;
 end;
@@ -116,7 +109,6 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ReFilesForWindows');
-    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ReFilesForWindowns');
     TaskExists := RegKeyExists(HKLM64, 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\ReFilesForWindows');
     try
       Scheduler := CreateOleObject('Schedule.Service');

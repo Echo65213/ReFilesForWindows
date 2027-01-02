@@ -1,11 +1,11 @@
 # ReFilesForWindows 项目协作指南
 
-适用于工程根目录及子目录。本文按 `v1.1.0` 的代码核对。后续改动以当前工作树、构建脚本和测试为准，版本记录见 [CHANGELOG](CHANGELOG.md)。
+适用于工程根目录及子目录。本文按 `v1.1.2` 的代码核对。后续改动以当前工作树、构建脚本和测试为准，版本记录见 [CHANGELOG](CHANGELOG.md)。
 
 ## 开始工作
 
 1. 查看 `git status --short --branch` 和任务涉及的差异，保留用户已有修改。只问原因或要求检查时只读。未经授权不提交、推送、打标签或发布。
-2. 用 `WindowsTimeMachine.slnx` 打开工程。解决方案含 `Core`、`src`、`tests`，`bench` 单独运行。产品与程序集名为 `ReFilesForWindows`，命名空间和本机配置目录沿用 `TimeBackup`。保留旧拼写 `ReFilesForWindowns` 的兼容清理逻辑。
+2. 用 `WindowsTimeMachine.slnx` 打开工程。解决方案含 `Core`、`src`、`tests`，`bench` 单独运行。产品与程序集名为 `ReFilesForWindows`，命名空间和本机配置目录沿用 `TimeBackup`。
 3. Windows 10 1809+ / 11 x64，C#、.NET 10、WPF、WinForms 托盘，系统 `winsqlite3.dll`。保持后台低干扰，优先复用现有系统能力。产品提供本地文件夹增量备份和独立目录取回，禁止覆盖原件或直接编辑历史对象。
 4. 启动主程序可能读取真实计划、调度写入、清理预览或调整登录自启。开发验证使用合成数据和独立 NTFS 目录。涉及登录、提权、安装、托盘或真实 VSS 的验证用隔离账户或虚拟机。不要拿用户正在使用的仓库测试修复、配额、迁移或清理。
 
@@ -28,15 +28,15 @@
 
 ## 排除规则
 
-- 三类规则分开编辑，设置页与编辑弹窗统一命名为「文件名（通配符）」「文件夹（全局）」「指定路径」（英文 `File Wildcards`、`Global Folders`、`Specific Paths`）。文件名、后缀和通用目录规则存入 `Plan.Excludes`，指定文件夹的规范化绝对路径存入 `Plan.ExcludedFolders`。`Excludes == null` 使用 `DefaultExcludes`，空数组保留用户主动清空的结果。当前默认列表不包含 `/target/` 与 `/out/`。
+- 三类规则分开编辑，设置页与编辑弹窗统一命名为「文件名（通配符）」「文件夹（全局）」「指定路径」（英文 `File Wildcards`、`Global Folders`、`Specific Paths`）。文件名、后缀和通用目录规则存入 `Plan.Excludes`，指定文件夹的规范化绝对路径存入 `Plan.ExcludedFolders`。`Excludes == null` 使用 `DefaultExcludes`，空数组保留用户主动清空的结果。全局文件夹默认列表包含 `/target/`，`/out/` 仍需手动添加。
 - 单段规则按名称匹配。多段规则从逻辑路径末尾逐段匹配，前导斜杠不代表备份来源根。例如 `/src/*.txt` 也会匹配更深层 `src` 目录直属的 `.txt` 文件。指定文件夹按绝对路径比较，命中目录时跳过整棵子树。
-- 编辑和保存规则时复用 `ValidateFileExclude`、`ValidateDirNameExclude`、`NormalizeExcludedFolders` 与 `IsUniversalExclude`。保留对 `**`、空路径段、`.`、`..` 和可排除全部内容的规则（含 `/*/*`、`/*/*.*`）的提示或拦截。修改匹配行为时核对 `IsExcluded` 与预编译 `ExcludeMatcher` 的一致性。界面文案、帮助、文档与测试中的示例一律使用通用占位符（如 `table1.*`、`/mydb/table1.*`），禁止带入真实业务表名或个人路径。
+- 编辑和保存规则时复用 `ValidateFileExclude`、`ValidateDirNameExclude`、`NormalizeExcludedFolders` 与 `IsUniversalExclude`。保留对 `**`、空路径段、`.`、`..` 和可排除全部内容的规则（含 `/*/*`、`/*/*.*`）的提示或拦截。修改匹配行为时直接验证预编译 `ExcludeMatcher`。界面文案、帮助、文档与测试中的示例一律使用通用占位符（如 `table1.*`、`/mydb/table1.*`），禁止带入真实业务表名或个人路径。
 
 ## 备份写入顺序与失败边界
 
 - 入口校验本地 NTFS、路径隔离、目录身份和仓库标识。持有目标目录句柄与写锁，复核来源身份。来源根、目标及仓库内部路径继续拒绝重解析点。占用文件处理为「跳过被占用文件 / 启用卷影快照（VSS）」互斥二选一，`Plan.UseVss` 默认为 `false`，首次配置固定默认选跳过（不按管理员身份隐式预勾选）。使用 VSS 需管理员权限，创建失败要明确报告。保留 COM 线程归属、超时和快照释放。
 - `BackupCore` 建立暂存区并执行 `Recover` 和 `Collect`。每轮都会先用 `PrecheckDir` 遍历来源，统计未排除文件数，再用 `Walk` 正式扫描。配额大于零时，同一次预扫描估算来源正文大小下限，最终用量仍取决于对象、命名流、索引和日志。预扫描保留暂停与取消检查，且和 `Walk` 共用 `ExcludeMatcher`，以原始逻辑路径匹配规则，用 VSS 映射路径读取文件系统。
-- **来源内部链接目录**先匹配排除规则。未排除的目录联接、目录符号链接等重解析点在预检与正式遍历时均静默跳过，不进入外部目标、不增加 `skipped` 也不记为异常（`Localization.cs` 保留历史「不支持的链接目录」英文映射）。文件重解析点走单文件处理。不能把普通目录读取失败一律当成可跳过的链接。
+- **来源内部链接目录**先匹配排除规则。未排除的目录联接、目录符号链接等重解析点在预检与正式遍历时均静默跳过，不进入外部目标、不增加 `skipped` 也不记为异常。文件重解析点走单文件处理。不能把普通目录读取失败一律当成可跳过的链接。
 - `BackupFile` 对可重试问题分批处理，重试等待预算由本轮共享。区分确认删除与暂时无法读取。可隔离的文件异常有旧版本则沿用，无旧版本则跳过并写异常明细。仓库损坏、目标 I/O 错误、配额不足不能降为单文件警告。
 - 增量单位为整个文件。正文与 NTFS 命名流都参与内容判断和校验。复用不可变历史对象前核对身份和状态。`verified` 也缓存小文件的校验结果，结合备份对象 ChangeTime 和 7–28 天复核时间使用。保留流式 I/O、池化缓冲、限速、暂停和取消检查。大文件断点以 64 MiB 为检查点间隔，续传先验证前缀，未提交断点不可出现在时间轴。`FinishCache` 删除 `.resume` 断点硬链接期间须用 `OpenReadAllowDelete` 锁住已发布对象并校验 `expectedFileId`，仅当清理前已命中校验缓存且硬链接数降为 1 时刷新 `verified` 时间戳；备份启动时由 `CleanInterruptedBackup` 回收中断残留的 `.staging` 与已发布 `.resume` 硬链接。
 - 提交顺序为 `Begin → Walk → Seal → PlanRetention → 保存 snapshot.json → 复核仓库和取消状态 → MarkPending → Publish → Commit`。提交后再清标记并回收。此时清理发生 I/O 或权限错误应报告已提交且待清理，避免把已发布快照当作失败重试。
@@ -53,7 +53,7 @@
 
 - 「从备份盘恢复…」调用 `Storage.OpenExisting`。它验证本地 NTFS、`repository.json` 和目录身份，并返回来源为空、无定时计划、不开启自启的 `Plan`。保持 `Configure` 对普通备份计划至少一个来源的要求。
 - `Program.IsRestoreOnly` 以计划存在且来源为空为准。此模式支持历史浏览、全局搜索、校验、预览与复制。主窗口、托盘、定时和唤醒不得触发备份，`BackupCore` 也在获取写锁之前拒绝空来源。添加来源并应用设置后可继续备份。
-- 正常浏览使用仓库索引，所有校验与读取路径一律以当前挂载的仓库 `target` 为准，禁止依赖历史快照头中的 `Plan.Target`。`OpenHistory` 和 `OpenReader` 统一处理缺失索引重建（建库前先写 `publishing` 标记）与 v3/v4 自动升级；以仅恢复模式挂载时同样要考虑这些写入，并保留相应的日志、标记和身份校验。
+- 正常浏览使用仓库索引，所有校验与读取路径一律以当前挂载的仓库 `target` 为准，禁止依赖历史快照头中的 `Plan.Target`。`OpenHistory` 处理索引缺失和待发布重放。新建索引直接使用 v5（建库前写 `publishing` 标记），不再自动升级 v3/v4 索引。仅恢复模式挂载时同样保留相关的日志、标记和身份校验。
 
 ## 时间轴、搜索和取回
 

@@ -12,17 +12,29 @@ namespace TimeBackup;
 
 partial class ExcludesDialog : Window
 {
-    sealed record RuleRow(string Pattern,string TypeBadge);
+    sealed record RuleRow(string Pattern,string TypeBadge,bool IsFolder);
+    sealed class RulePage(bool isFolder,string[] defaults)
+    {
+        public readonly bool IsFolder=isFolder;
+        public readonly string[] Defaults=defaults;
+        public readonly List<string> Rules=[];
+        public string Filter="",Draft="";
+        public string? Original;
+        public string[] Selection=[];
+        public double ScrollOffset;
+    }
     sealed record FolderRow(string FullPath,string StatusBadge)
     {
         public Visibility BadgeVisibility=>string.IsNullOrEmpty(StatusBadge)?Visibility.Collapsed:Visibility.Visible;
     }
 
-    readonly List<string> fileRules=[];
-    readonly List<string> dirRules=[];
+    readonly RulePage[] rulePages=[new(false,Storage.DefaultFileExcludes),new(true,Storage.DefaultDirExcludes)];
     readonly List<string> folders=[];
     readonly string[] sourcePaths;
-    string? editingFileOriginal,editingDirOriginal;
+    int ruleTab;
+    RulePage CurrentRules=>rulePages[ruleTab];
+    List<string> fileRules=>rulePages[0].Rules;
+    List<string> dirRules=>rulePages[1].Rules;
 
     public string[] ResultRules=>[..fileRules,..dirRules];
     public string[] ResultFolders=>folders.ToArray();
@@ -51,14 +63,12 @@ partial class ExcludesDialog : Window
 
         InitializeComponent();
         ThemeManager.Attach(this);
-        ModeTabs.SelectedIndex=Math.Clamp(initialTab,0,2);
         ApplyLanguage();
-        RefreshFileRules();
-        RefreshDirRules();
+        RefreshRules();
+        ModeTabs.SelectedIndex=Math.Clamp(initialTab,0,2);
         RefreshFoldersList();
         Closed+=(_,_)=>{
-            FileRulesList.ItemsSource=null;
-            DirRulesList.ItemsSource=null;
+            RulesList.ItemsSource=null;
             FoldersList.ItemsSource=null;
         };
     }
@@ -68,25 +78,12 @@ partial class ExcludesDialog : Window
         Title=T("编辑排除规则","Edit Exclusion Rules");
         HeadingText.Text=T("排除规则（按文件名通配符、全局文件夹或指定路径跳过）","Exclusion Rules (File Wildcards, Global Folders, or Specific Paths)");
 
-        FileSearchBox.Tag=T("筛选文件名或路径通配符规则…","Filter filename or path wildcard rules…");
-        FileRuleInput.Tag=T("支持前后缀、包含与路径通配，如 *.bak、table1.*、~$*、*cache*、/mydb/table1.*（分号批量添加）","Prefix, suffix, contains & path wildcards: *.bak, table1.*, ~$*, *cache*, /mydb/table1.* (semicolon OK)");
-        FileNewButton.Content=T("新建","New");
-        FileEditButton.Content=T("编辑","Edit");
-        FileDeleteButton.Content=T("删除","Delete");
-        FileDefaultsButton.Content=T("恢复默认","Restore Defaults");
-        FileDefaultsButton.ToolTip=T("将本页重置为程序内置的默认文件名（通配符）排除规则（不影响其他标签页）","Reset this tab to built-in default file wildcard rules (other tabs unaffected)");
-        FileClearButton.Content=T("清空本页","Clear Tab");
-        FileCancelEditButton.Content=T("取消","Cancel");
-
-        DirSearchBox.Tag=T("筛选全局文件夹或多级目录规则…","Filter global or nested folder rules…");
-        DirRuleInput.Tag=T("输入文件夹名或多级目录，如 /target/、/*Cache*/、/a/b/ 或 a/b（自动补齐前后 /）","Enter folder name or nested path, e.g. /target/, /*Cache*/, /a/b/, or a/b (auto-wrapped with /…/)");
-        DirNewButton.Content=T("新建","New");
-        DirEditButton.Content=T("编辑","Edit");
-        DirDeleteButton.Content=T("删除","Delete");
-        DirDefaultsButton.Content=T("恢复默认","Restore Defaults");
-        DirDefaultsButton.ToolTip=T("将本页重置为程序内置的默认文件夹（全局）排除规则（不影响其他标签页）","Reset this tab to built-in default global folder rules (other tabs unaffected)");
-        DirClearButton.Content=T("清空本页","Clear Tab");
-        DirCancelEditButton.Content=T("取消","Cancel");
+        NewButton.Content=T("新建","New");
+        EditButton.Content=T("编辑","Edit");
+        DeleteButton.Content=T("删除","Delete");
+        DefaultsButton.Content=T("恢复默认","Restore Defaults");
+        ClearButton.Content=T("清空本页","Clear Tab");
+        CancelEditButton.Content=T("取消","Cancel");
 
         FolderSearchBox.Tag=T("筛选已排除的指定路径…","Filter excluded specific paths…");
         AddFolderButton.Content=T("＋ 添加文件夹…","＋ Add Folder…");
@@ -96,7 +93,7 @@ partial class ExcludesDialog : Window
 
         CancelButton.Content=T("取消","Cancel");
         OkButton.Content=T("确定","OK");
-        UpdateEditModeUi();
+        UpdateRuleMode();
         UpdateTabHeadersAndSummary();
     }
 
@@ -119,94 +116,225 @@ partial class ExcludesDialog : Window
 
     void ModeTabChanged(object sender,SelectionChangedEventArgs e)
     {
-        if(!IsInitialized||e.Source!=ModeTabs)return;
-        UpdateTabHeadersAndSummary();
-    }
-
-    void UpdateEditModeUi()
-    {
-        bool editFile=editingFileOriginal!=null;
-        FileCommitButton.Content=editFile?T("保存修改","Save"):T("添加","Add");
-        FileCancelEditButton.Visibility=editFile?Visibility.Visible:Visibility.Collapsed;
-
-        bool editDir=editingDirOriginal!=null;
-        DirCommitButton.Content=editDir?T("保存修改","Save"):T("添加","Add");
-        DirCancelEditButton.Visibility=editDir?Visibility.Visible:Visibility.Collapsed;
-    }
-
-    // === Tab 1: File extensions / names ===
-
-    void RefreshFileRules(string? selectPattern=null)
-    {
-        var filter=FileSearchBox.Text.Trim();
-        var visible=filter.Length==0
-            ?fileRules
-            :fileRules.Where(r=>r.Contains(filter,StringComparison.OrdinalIgnoreCase)).ToList();
-        var rows=visible.Select(r=>new RuleRow(
-            r,
-            r.Contains('/')
-                ?T("路径通配符","Path Wildcard")
-                :r.IndexOfAny(['*','?'])>=0
-                    ?T("通配符","Wildcard")
-                    :T("精准文件名","Exact Name")
-        )).ToArray();
-        FileRulesList.ItemsSource=rows;
-        FileEmptyHint.Visibility=rows.Length==0?Visibility.Visible:Visibility.Collapsed;
-        FileEmptyHint.Text=fileRules.Count==0
-            ?T("当前没有任何文件名（通配符）排除规则。\n可在下方输入如 *.tmp、table1.*、~$* 或 /mydb/table1.*，或点击右侧「恢复默认」。",
-               "No file wildcard rules.\nAdd patterns like *.tmp, table1.*, ~$*, or /mydb/table1.* below, or click \"Restore Defaults\" on the right.")
-            :T("没有匹配的文件名或路径规则","No matching rules");
-        FileClearButton.IsEnabled=fileRules.Count>0;
-        FileDefaultsButton.IsEnabled=!IsSameRuleSet(fileRules,Storage.DefaultFileExcludes);
-        if(selectPattern!=null){
-            var found=rows.FirstOrDefault(x=>string.Equals(x.Pattern,selectPattern,StringComparison.OrdinalIgnoreCase));
-            if(found!=null){
-                FileRulesList.SelectedItem=found;
-                FileRulesList.ScrollIntoView(found);
-            }
+        if(!IsInitialized||e.Source!=ModeTabs||RuleEditor==null)return;
+        int next=ModeTabs.SelectedIndex;
+        if(next>=0&&next<rulePages.Length&&next!=ruleTab){
+            RememberRulePage();
+            ((TabItem)ModeTabs.Items[ruleTab]).Content=null;
+            ruleTab=next;
+            ((TabItem)ModeTabs.Items[ruleTab]).Content=RuleEditor;
+            RuleInput.Text=CurrentRules.Draft;
+            RuleSearchBox.Text=CurrentRules.Filter;
+            UpdateRuleMode();
+            RefreshRules(restoreSelection:true,restoreScroll:true);
         }
-        UpdateFileButtons();
         UpdateTabHeadersAndSummary();
     }
 
-    void UpdateFileButtons()
+    void RememberRulePage()
     {
-        FileEditButton.IsEnabled=FileRulesList.SelectedItems.Count==1;
-        FileDeleteButton.IsEnabled=FileRulesList.SelectedItems.Count>0;
+        CurrentRules.Draft=RuleInput.Text;
+        CurrentRules.Filter=RuleSearchBox.Text;
+        CurrentRules.Selection=RulesList.SelectedItems.Cast<RuleRow>().Select(r=>r.Pattern).ToArray();
+        CurrentRules.ScrollOffset=SmoothScroll.ResolveScrollViewer(RulesList)?.VerticalOffset??0;
     }
 
-    void FileSearchChanged(object sender,TextChangedEventArgs e)=>RefreshFileRules();
-    void FileSelectionChanged(object sender,SelectionChangedEventArgs e)=>UpdateFileButtons();
-
-    void FileNewClick(object sender,RoutedEventArgs e)
+    void UpdateRuleMode()
     {
-        editingFileOriginal=null;
-        FileRuleInput.Clear();
-        UpdateEditModeUi();
-        FileRuleInput.Focus();
+        bool editing=CurrentRules.Original!=null;
+        CommitButton.Content=editing?T("保存修改","Save"):T("添加","Add");
+        CancelEditButton.Visibility=editing?Visibility.Visible:Visibility.Collapsed;
+        RuleSearchBox.Tag=CurrentRules.IsFolder
+            ?T("筛选全局文件夹或多级目录规则…","Filter global folder or nested directory rules…")
+            :T("筛选文件名或路径通配符规则…","Filter filename or path wildcard rules…");
+        RuleInput.Tag=CurrentRules.IsFolder
+            ?T("输入文件夹名或多级目录，如 /target/、/*Cache*/、/a/b/ 或 a/b（自动补齐前后 /）","Enter folder name or nested path, e.g. /target/, /*Cache*/, /a/b/, or a/b (auto-wrapped in /…/)")
+            :T("支持前后缀、包含与路径通配，如 *.bak、table1.*、~$*、*cache*、/mydb/table1.*（分号批量添加）","Prefix, suffix, contains & path wildcards: *.bak, table1.*, ~$*, *cache*, /mydb/table1.* (semicolon OK)");
+        DefaultsButton.ToolTip=CurrentRules.IsFolder
+            ?T("将本页重置为程序内置的默认文件夹（全局）排除规则（不影响其他标签页）","Reset this tab to built-in default global folder rules (other tabs unaffected)")
+            :T("将本页重置为程序内置的默认文件名（通配符）排除规则（不影响其他标签页）","Reset this tab to built-in default file wildcard rules (other tabs unaffected)");
     }
 
-    void BeginEditFile()
+    void RefreshRules(bool restoreSelection=false,bool restoreScroll=false)
     {
-        if(FileRulesList.SelectedItems.Count!=1||FileRulesList.SelectedItem is not RuleRow row)return;
-        editingFileOriginal=row.Pattern;
-        FileRuleInput.Text=row.Pattern;
-        FileRuleInput.SelectAll();
-        FileRuleInput.Focus();
-        UpdateEditModeUi();
+        var page=CurrentRules;
+        var filter=RuleSearchBox.Text.Trim();
+        var rows=page.Rules.Where(r=>filter.Length==0||r.Contains(filter,StringComparison.OrdinalIgnoreCase))
+            .Select(r=>new RuleRow(r,page.IsFolder
+                ?(r.Trim('/').Contains('/')?T("多级目录","Nested Folder"):T("任意位置目录","Any Folder"))
+                :r.Contains('/')?T("路径通配符","Path Wildcard")
+                    :r.IndexOfAny(['*','?'])>=0?T("通配符","Wildcard"):T("精准文件名","Exact Name"),page.IsFolder)).ToArray();
+        RulesList.ItemsSource=rows;
+        EmptyHint.Visibility=rows.Length==0?Visibility.Visible:Visibility.Collapsed;
+        EmptyHint.Text=page.IsFolder
+            ?page.Rules.Count==0
+                ?T("当前没有任何文件夹（全局）排除规则。\n可在下方输入如 /target/、/*Cache*/ 或 /a/b/（不匹配 /c/b/），或点击右侧「恢复默认」。",
+                   "No global folder rules.\nEnter names like /target/, /*Cache*/, or /a/b/ below (slashes are added automatically), or click \"Restore Defaults\".")
+                :T("没有匹配的全局文件夹规则","No matching folder rules")
+            :page.Rules.Count==0
+                ?T("当前没有任何文件名（通配符）排除规则。\n可在下方输入如 *.tmp、table1.*、~$* 或 /mydb/table1.*，或点击右侧「恢复默认」。",
+                   "No file wildcard rules.\nAdd patterns like *.tmp, table1.*, ~$*, or /mydb/table1.* below, or click \"Restore Defaults\" on the right.")
+                :T("没有匹配的文件名或路径规则","No matching rules");
+        ClearButton.IsEnabled=page.Rules.Count>0;
+        DefaultsButton.IsEnabled=!IsSameRuleSet(page.Rules,page.Defaults);
+        if(restoreScroll)SmoothScroll.ResolveScrollViewer(RulesList)?.ScrollToVerticalOffset(page.ScrollOffset);
+        if(restoreSelection){
+            var selected=rows.Where(r=>page.Selection.Contains(r.Pattern,StringComparer.OrdinalIgnoreCase)).ToArray();
+            foreach(var row in selected)RulesList.SelectedItems.Add(row);
+            if(selected.Length>0)RulesList.ScrollIntoView(selected[0]);
+        }
+        UpdateRuleButtons();
+        UpdateTabHeadersAndSummary();
     }
 
-    void FileEditClick(object sender,RoutedEventArgs e)=>BeginEditFile();
-    void FileRulesDoubleClick(object sender,MouseButtonEventArgs e)=>BeginEditFile();
-
-    void FileCancelEditClick(object sender,RoutedEventArgs e)
+    void RuleSearchChanged(object sender,TextChangedEventArgs e)
     {
-        editingFileOriginal=null;
-        FileRuleInput.Clear();
-        UpdateEditModeUi();
+        if(IsInitialized)RefreshRules();
+    }
+    void RuleSelectionChanged(object sender,SelectionChangedEventArgs e)=>UpdateRuleButtons();
+    void UpdateRuleButtons()
+    {
+        EditButton.IsEnabled=RulesList.SelectedItems.Count==1;
+        DeleteButton.IsEnabled=RulesList.SelectedItems.Count>0;
     }
 
-    void FileCommitClick(object sender,RoutedEventArgs e)=>CommitFileInput();
+    void NewRuleClick(object sender,RoutedEventArgs e)
+    {
+        CancelRuleEditClick(sender,e);
+        RuleInput.Focus();
+    }
+    void EditRuleClick(object sender,RoutedEventArgs e)
+    {
+        if(RulesList.SelectedItems.Count!=1||RulesList.SelectedItem is not RuleRow row)return;
+        CurrentRules.Original=row.Pattern;
+        RuleInput.Text=row.Pattern;
+        RuleInput.SelectAll();
+        RuleInput.Focus();
+        UpdateRuleMode();
+    }
+    void RulesDoubleClick(object sender,MouseButtonEventArgs e)=>EditRuleClick(sender,e);
+    void CancelRuleEditClick(object sender,RoutedEventArgs e)
+    {
+        CurrentRules.Original=null;
+        RuleInput.Clear();
+        UpdateRuleMode();
+    }
+    void CommitRulesClick(object sender,RoutedEventArgs e)=>CommitRules();
+    void RuleInputKeyDown(object sender,KeyEventArgs e)
+    {
+        if(e.Key==Key.Enter){e.Handled=true;CommitRules();}
+    }
+
+    (int Tab,string? Rule,string? Error) ResolveRule(string input,bool editing)
+    {
+        if(!editing&&Storage.NormalizeExcludedFolder(input) is string folder){
+            if(sourcePaths.Any(src=>IsSubPathOf(src,folder)))
+                return (2,null,T("是备份来源根目录或其上级，无法排除","Backup source root or parent cannot be excluded"));
+            return (2,folder,null);
+        }
+        if(CurrentRules.IsFolder){
+            if(!editing&&LooksLikeFileExtensionRule(input)){
+                var (fileRule,fileError)=Storage.ValidateFileExclude(input);
+                if(fileRule==null)return (0,null,fileError);
+                if(MessageBox.Show(this,T($"「{input}」看起来是文件通配符。是否添加到「文件名（通配符）」？",
+                    $"\"{input}\" looks like a file wildcard. Move it to the File Wildcards tab?"),
+                    T("规则类型提示","Rule Type Tip"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.Yes)==MessageBoxResult.Yes)
+                    return (0,fileRule,null);
+            }
+            var (folderRule,folderError)=Storage.ValidateDirNameExclude(input);
+            return (1,folderRule,folderError);
+        }
+        if(Storage.IsDirNameExclude(input)){
+            var (folderRule,folderError)=Storage.ValidateDirNameExclude(input);
+            return (1,folderRule,folderError);
+        }
+        var (rule,error)=Storage.ValidateFileExclude(input);
+        return (0,rule==null?null:ConfirmBareExtension(rule),error);
+    }
+
+    bool CommitRules()
+    {
+        var parsed=Storage.ParseExcludes(RuleInput.Text);
+        if(parsed.Length==0){RuleInput.Focus();return true;}
+        var errors=new List<string>();
+        var lastAdded=new string?[3];
+        for(int i=0;i<parsed.Length;i++){
+            var original=i==0?CurrentRules.Original:null;
+            var (tab,rule,error)=ResolveRule(parsed[i],original!=null);
+            if(rule==null){
+                errors.Add($"{parsed[i]}：{error}");
+                continue;
+            }
+
+            var target=tab==2?folders:rulePages[tab].Rules;
+            int index=original==null?-1:CurrentRules.Rules.FindIndex(r=>string.Equals(r,original,StringComparison.OrdinalIgnoreCase));
+            if(index>=0&&tab==ruleTab){
+                if(target.Where((_,row)=>row!=index).Contains(rule,StringComparer.OrdinalIgnoreCase))target.RemoveAt(index);
+                else target[index]=rule;
+            }else{
+                if(index>=0)CurrentRules.Rules.RemoveAt(index);
+                if(!target.Contains(rule,StringComparer.OrdinalIgnoreCase))target.Add(rule);
+            }
+            if(original!=null)CurrentRules.Original=null;
+            lastAdded[tab]=rule;
+        }
+        if(errors.Count>0){
+            MessageBox.Show(this,T($"以下规则写法不正确或无法生效，未添加：\n\n{string.Join("\n",errors)}",
+                $"The following rules are invalid and were not added:\n\n{string.Join("\n",errors)}"),
+                T("排除规则格式无效","Invalid Exclusion Rule"),MessageBoxButton.OK,MessageBoxImage.Warning);
+        }
+        if(CurrentRules.Original==null&&(errors.Count==0||lastAdded.Any(rule=>rule!=null)))RuleInput.Clear();
+        for(int tab=0;tab<rulePages.Length;tab++)
+            if(lastAdded[tab] is string added)rulePages[tab].Selection=[added];
+        UpdateRuleMode();
+        RefreshRules(restoreSelection:lastAdded[ruleTab]!=null);
+        if(lastAdded[2]!=null)RefreshFoldersList(lastAdded[2]);
+
+        int otherTab=1-ruleTab;
+        if(lastAdded[ruleTab]==null){
+            if(ruleTab==0&&lastAdded[otherTab]!=null)ModeTabs.SelectedIndex=otherTab;
+            else if(lastAdded[2]!=null)ModeTabs.SelectedIndex=2;
+            else if(lastAdded[otherTab]!=null)ModeTabs.SelectedIndex=otherTab;
+        }
+        if(ModeTabs.SelectedIndex==ruleTab)RuleInput.Focus();
+        return errors.Count==0;
+    }
+
+    void DeleteRuleClick(object sender,RoutedEventArgs e)
+    {
+        var selected=RulesList.SelectedItems.Cast<RuleRow>().Select(r=>r.Pattern).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if(selected.Count==0)return;
+        CurrentRules.Rules.RemoveAll(selected.Contains);
+        if(CurrentRules.Original is string original&&selected.Contains(original))CancelRuleEditClick(sender,e);
+        RefreshRules();
+    }
+    void RulesKeyDown(object sender,KeyEventArgs e)
+    {
+        if(e.Key==Key.Delete){e.Handled=true;DeleteRuleClick(sender,e);}
+        else if(e.Key==Key.Enter&&RulesList.SelectedItems.Count==1){e.Handled=true;EditRuleClick(sender,e);}
+    }
+
+    void RestoreRuleDefaultsClick(object sender,RoutedEventArgs e)
+    {
+        if(IsSameRuleSet(CurrentRules.Rules,CurrentRules.Defaults))return;
+        if(CurrentRules.Rules.Count>0&&MessageBox.Show(this,
+            T("确定恢复本页的默认排除规则吗？本页自定义规则将被替换。","Restore this tab to its defaults? Custom rules on this tab will be replaced."),
+            T("恢复默认规则","Restore Defaults"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.Yes)!=MessageBoxResult.Yes)return;
+        CurrentRules.Rules.Clear();
+        CurrentRules.Rules.AddRange(CurrentRules.Defaults);
+        CancelRuleEditClick(sender,e);
+        RefreshRules();
+    }
+
+    void ClearRulesClick(object sender,RoutedEventArgs e)
+    {
+        if(CurrentRules.Rules.Count==0)return;
+        if(MessageBox.Show(this,T("确定清空本页规则吗？可随时恢复默认。","Clear the rules on this tab? You can restore the defaults at any time."),
+            T("清空本页规则","Clear Tab Rules"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        CurrentRules.Rules.Clear();
+        CancelRuleEditClick(sender,e);
+        RefreshRules();
+    }
 
     static readonly HashSet<string> KnownDotFiles=new(StringComparer.OrdinalIgnoreCase){
         ".DS_Store",".gitignore",".gitattributes",".gitmodules",".env",".editorconfig",".npmrc",".yarnrc",".htaccess",".dockerignore",".npmignore",".prettierrc",".eslintrc"
@@ -225,373 +353,15 @@ partial class ExcludesDialog : Window
         return ask==MessageBoxResult.Yes?suggested:pattern;
     }
 
-    bool CommitFileInput()
-    {
-        var parsed=Storage.ParseExcludes(FileRuleInput.Text);
-        if(parsed.Length==0){
-            FileRuleInput.Focus();
-            return true;
-        }
-        var errors=new List<string>();
-        string? lastFile=null,lastDir=null,lastFolder=null;
-        if(editingFileOriginal!=null){
-            int idx=fileRules.FindIndex(r=>string.Equals(r,editingFileOriginal,StringComparison.OrdinalIgnoreCase));
-            string first=parsed[0];
-            if(Storage.IsDirNameExclude(first)){
-                var (normDir,err)=Storage.ValidateDirNameExclude(first);
-                if(normDir==null){errors.Add($"{first}：{err}");}
-                else{
-                    if(idx>=0)fileRules.RemoveAt(idx);
-                    if(!dirRules.Any(r=>string.Equals(r,normDir,StringComparison.OrdinalIgnoreCase)))
-                        dirRules.Add(normDir);
-                    lastDir=normDir;
-                    editingFileOriginal=null;
-                }
-            }else{
-                var (normFile,err)=Storage.ValidateFileExclude(first);
-                if(normFile==null){errors.Add($"{first}：{err}");}
-                else{
-                    normFile=ConfirmBareExtension(normFile);
-                    bool duplicate=fileRules.Where((_,i)=>i!=idx).Any(r=>string.Equals(r,normFile,StringComparison.OrdinalIgnoreCase));
-                    if(duplicate){if(idx>=0)fileRules.RemoveAt(idx);}
-                    else if(idx>=0)fileRules[idx]=normFile;
-                    else fileRules.Add(normFile);
-                    lastFile=normFile;
-                    editingFileOriginal=null;
-                }
-            }
-            for(int i=1;i<parsed.Length;i++)AddFileOrRoute(parsed[i],ref lastFile,ref lastDir,ref lastFolder,errors);
-        }else{
-            foreach(var item in parsed)AddFileOrRoute(item,ref lastFile,ref lastDir,ref lastFolder,errors);
-        }
-        if(errors.Count>0){
-            MessageBox.Show(this,
-                T($"以下规则写法不正确或无法生效，未添加：\n\n{string.Join("\n",errors)}",
-                  $"The following rule(s) are invalid and were not added:\n\n{string.Join("\n",errors)}"),
-                T("排除规则格式无效","Invalid Exclusion Rule"),MessageBoxButton.OK,MessageBoxImage.Warning);
-        }
-        if(editingFileOriginal==null&&(errors.Count==0||lastFile!=null||lastDir!=null||lastFolder!=null))FileRuleInput.Clear();
-        UpdateEditModeUi();
-        RefreshFileRules(lastFile);
-        if(lastDir!=null){
-            RefreshDirRules(lastDir);
-            if(lastFile==null)ModeTabs.SelectedIndex=1;
-        }
-        if(lastFolder!=null){
-            RefreshFoldersList(lastFolder);
-            if(lastFile==null&&lastDir==null)ModeTabs.SelectedIndex=2;
-        }
-        if(ModeTabs.SelectedIndex==0)FileRuleInput.Focus();
-        return errors.Count==0;
-    }
-
-    void AddFileOrRoute(string item,ref string? lastFile,ref string? lastDir,ref string? lastFolder,List<string> errors)
-    {
-        if(Storage.NormalizeExcludedFolder(item) is string absFolder){
-            if(sourcePaths.Any(src=>IsSubPathOf(src,absFolder))){
-                errors.Add(T($"{item}：是备份来源根目录或其上级，无法排除",$"{item}: backup source root or parent cannot be excluded"));
-                return;
-            }
-            if(!folders.Any(f=>string.Equals(f,absFolder,StringComparison.OrdinalIgnoreCase)))
-                folders.Add(absFolder);
-            lastFolder=absFolder;
-            return;
-        }
-        if(Storage.IsDirNameExclude(item)){
-            var (normDir,err)=Storage.ValidateDirNameExclude(item);
-            if(normDir==null){errors.Add($"{item}：{err}");return;}
-            if(!dirRules.Any(r=>string.Equals(r,normDir,StringComparison.OrdinalIgnoreCase)))
-                dirRules.Add(normDir);
-            lastDir=normDir;
-            return;
-        }
-        var (normFile,fileErr)=Storage.ValidateFileExclude(item);
-        if(normFile==null){errors.Add($"{item}：{fileErr}");return;}
-        normFile=ConfirmBareExtension(normFile);
-        if(!fileRules.Any(r=>string.Equals(r,normFile,StringComparison.OrdinalIgnoreCase)))
-            fileRules.Add(normFile);
-        lastFile=normFile;
-    }
-
-    void FileInputKeyDown(object sender,KeyEventArgs e)
-    {
-        if(e.Key==Key.Enter){e.Handled=true;CommitFileInput();}
-    }
-
-    void DeleteSelectedFileRules()
-    {
-        var selected=FileRulesList.SelectedItems.Cast<RuleRow>().Select(x=>x.Pattern).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if(selected.Count==0)return;
-        fileRules.RemoveAll(r=>selected.Contains(r));
-        if(editingFileOriginal!=null&&selected.Contains(editingFileOriginal)){
-            editingFileOriginal=null;
-            FileRuleInput.Clear();
-            UpdateEditModeUi();
-        }
-        RefreshFileRules();
-    }
-
-    void FileDeleteClick(object sender,RoutedEventArgs e)=>DeleteSelectedFileRules();
-
-    void FileRulesKeyDown(object sender,KeyEventArgs e)
-    {
-        if(e.Key==Key.Delete){e.Handled=true;DeleteSelectedFileRules();}
-        else if(e.Key==Key.Enter&&FileRulesList.SelectedItems.Count==1){e.Handled=true;BeginEditFile();}
-    }
-
     static bool IsSameRuleSet(List<string> current,string[] defaults)=>
         current.Count==defaults.Length&&
         defaults.All(d=>current.Any(r=>string.Equals(r,d,StringComparison.OrdinalIgnoreCase)));
-
-    void FileAddDefaultsClick(object sender,RoutedEventArgs e)
-    {
-        if(IsSameRuleSet(fileRules,Storage.DefaultFileExcludes))return;
-        if(fileRules.Count>0&&MessageBox.Show(this,
-            T("确定将本页恢复为默认文件名（通配符）排除规则吗？本页的自定义修改将被替换（不影响其他标签页）。",
-              "Restore this tab to built-in file wildcard defaults? Custom rules on this tab will be replaced (other tabs unaffected)."),
-            T("恢复默认规则","Restore Defaults"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.Yes)!=MessageBoxResult.Yes)return;
-        fileRules.Clear();
-        fileRules.AddRange(Storage.DefaultFileExcludes);
-        editingFileOriginal=null;
-        FileRuleInput.Clear();
-        UpdateEditModeUi();
-        RefreshFileRules();
-    }
-
-    void FileClearClick(object sender,RoutedEventArgs e)
-    {
-        if(fileRules.Count==0)return;
-        if(MessageBox.Show(this,
-            T("确定清空本页全部文件名（通配符）规则吗？（不影响「文件夹（全局）」和「指定路径」，可随时点「恢复默认」还原。）",
-              "Clear all file wildcard rules on this tab? (Global Folders and Specific Paths are not affected.)"),
-            T("清空文件名规则","Clear File Rules"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        fileRules.Clear();
-        editingFileOriginal=null;
-        FileRuleInput.Clear();
-        UpdateEditModeUi();
-        RefreshFileRules();
-    }
-
-    // === Tab 2: Global folder-name rules (/name/) ===
-
-    void RefreshDirRules(string? selectPattern=null)
-    {
-        var filter=DirSearchBox.Text.Trim();
-        var visible=filter.Length==0
-            ?dirRules
-            :dirRules.Where(r=>r.Contains(filter,StringComparison.OrdinalIgnoreCase)).ToList();
-        var rows=visible.Select(r=>new RuleRow(
-            r,
-            r.Trim('/').Contains('/')?T("多级目录","Nested Folder"):T("任意位置目录","Any Folder")
-        )).ToArray();
-        DirRulesList.ItemsSource=rows;
-        DirEmptyHint.Visibility=rows.Length==0?Visibility.Visible:Visibility.Collapsed;
-        DirEmptyHint.Text=dirRules.Count==0
-            ?T("当前没有任何文件夹（全局）排除规则。\n可在下方输入如 /target/、/*Cache*/ 或 /a/b/（不匹配 /c/b/），或点击右侧「恢复默认」。",
-               "No global folder rules.\nEnter names like /target/, /*Cache*/, or /a/b/ below (slashes are added automatically), or click \"Restore Defaults\".")
-            :T("没有匹配的全局文件夹规则","No matching folder rules");
-        DirClearButton.IsEnabled=dirRules.Count>0;
-        DirDefaultsButton.IsEnabled=!IsSameRuleSet(dirRules,Storage.DefaultDirExcludes);
-        if(selectPattern!=null){
-            var found=rows.FirstOrDefault(x=>string.Equals(x.Pattern,selectPattern,StringComparison.OrdinalIgnoreCase));
-            if(found!=null){
-                DirRulesList.SelectedItem=found;
-                DirRulesList.ScrollIntoView(found);
-            }
-        }
-        UpdateDirButtons();
-        UpdateTabHeadersAndSummary();
-    }
-
-    void UpdateDirButtons()
-    {
-        DirEditButton.IsEnabled=DirRulesList.SelectedItems.Count==1;
-        DirDeleteButton.IsEnabled=DirRulesList.SelectedItems.Count>0;
-    }
-
-    void DirSearchChanged(object sender,TextChangedEventArgs e)=>RefreshDirRules();
-    void DirSelectionChanged(object sender,SelectionChangedEventArgs e)=>UpdateDirButtons();
-
-    void DirNewClick(object sender,RoutedEventArgs e)
-    {
-        editingDirOriginal=null;
-        DirRuleInput.Clear();
-        UpdateEditModeUi();
-        DirRuleInput.Focus();
-    }
-
-    void BeginEditDir()
-    {
-        if(DirRulesList.SelectedItems.Count!=1||DirRulesList.SelectedItem is not RuleRow row)return;
-        editingDirOriginal=row.Pattern;
-        DirRuleInput.Text=row.Pattern;
-        DirRuleInput.SelectAll();
-        DirRuleInput.Focus();
-        UpdateEditModeUi();
-    }
-
-    void DirEditClick(object sender,RoutedEventArgs e)=>BeginEditDir();
-    void DirRulesDoubleClick(object sender,MouseButtonEventArgs e)=>BeginEditDir();
-
-    void DirCancelEditClick(object sender,RoutedEventArgs e)
-    {
-        editingDirOriginal=null;
-        DirRuleInput.Clear();
-        UpdateEditModeUi();
-    }
-
-    void DirCommitClick(object sender,RoutedEventArgs e)=>CommitDirInput();
 
     static bool LooksLikeFileExtensionRule(string item)
     {
         if(item.EndsWith('/')||item.EndsWith('\\'))return false;
         var last=item.Split(['/','\\'],StringSplitOptions.RemoveEmptyEntries).LastOrDefault()??"";
         return last.StartsWith("*.",StringComparison.Ordinal)||(last.Contains('*')&&last.Contains('.'));
-    }
-
-    bool CommitDirInput()
-    {
-        var parsed=Storage.ParseExcludes(DirRuleInput.Text);
-        if(parsed.Length==0){
-            DirRuleInput.Focus();
-            return true;
-        }
-        var errors=new List<string>();
-        string? lastDir=null,lastFolder=null,lastFile=null;
-
-        if(editingDirOriginal!=null){
-            int idx=dirRules.FindIndex(r=>string.Equals(r,editingDirOriginal,StringComparison.OrdinalIgnoreCase));
-            var first=parsed[0];
-            var (normFirst,err)=Storage.ValidateDirNameExclude(first);
-            if(normFirst==null){
-                errors.Add($"{first}：{err}");
-            }else{
-                bool duplicate=dirRules.Where((_,i)=>i!=idx).Any(r=>string.Equals(r,normFirst,StringComparison.OrdinalIgnoreCase));
-                if(duplicate){if(idx>=0)dirRules.RemoveAt(idx);}
-                else if(idx>=0)dirRules[idx]=normFirst;
-                else dirRules.Add(normFirst);
-                lastDir=normFirst;
-                editingDirOriginal=null;
-            }
-            for(int i=1;i<parsed.Length;i++)AddDirOrRoute(parsed[i],ref lastDir,ref lastFolder,ref lastFile,errors);
-        }else{
-            foreach(var item in parsed)AddDirOrRoute(item,ref lastDir,ref lastFolder,ref lastFile,errors);
-        }
-
-        if(errors.Count>0){
-            MessageBox.Show(this,
-                T($"以下目录规则写法不正确或无法生效，未添加：\n\n{string.Join("\n",errors)}",
-                  $"The following folder rule(s) are invalid and were not added:\n\n{string.Join("\n",errors)}"),
-                T("目录规则格式无效","Invalid Folder Rule"),MessageBoxButton.OK,MessageBoxImage.Warning);
-        }
-        if(editingDirOriginal==null&&(errors.Count==0||lastDir!=null||lastFolder!=null||lastFile!=null))DirRuleInput.Clear();
-        UpdateEditModeUi();
-        RefreshDirRules(lastDir);
-        if(lastFile!=null){
-            RefreshFileRules(lastFile);
-            if(lastDir==null&&lastFolder==null)ModeTabs.SelectedIndex=0;
-        }
-        if(lastFolder!=null){
-            RefreshFoldersList(lastFolder);
-            if(lastDir==null)ModeTabs.SelectedIndex=2;
-        }
-        if(ModeTabs.SelectedIndex==1)DirRuleInput.Focus();
-        return errors.Count==0;
-    }
-
-    void AddDirOrRoute(string item,ref string? lastDir,ref string? lastFolder,ref string? lastFile,List<string> errors)
-    {
-        if(Storage.NormalizeExcludedFolder(item) is string absFolder){
-            if(sourcePaths.Any(src=>IsSubPathOf(src,absFolder))){
-                errors.Add(T($"{item}：是备份来源根目录或其上级，无法排除",$"{item}: backup source root or parent cannot be excluded"));
-                return;
-            }
-            if(!folders.Any(f=>string.Equals(f,absFolder,StringComparison.OrdinalIgnoreCase)))
-                folders.Add(absFolder);
-            lastFolder=absFolder;
-            return;
-        }
-        if(LooksLikeFileExtensionRule(item)){
-            var (normFile,fileErr)=Storage.ValidateFileExclude(item);
-            if(normFile!=null){
-                var ask=MessageBox.Show(this,
-                    T($"「{item}」看起来是文件通配符；当前页只匹配文件夹，写在这里不会排除文件。\n\n是否自动改为添加到「文件名（通配符）」标签页？",
-                      $"\"{item}\" looks like a file wildcard. This tab matches folders only and won't exclude files.\n\nMove it to the File Wildcards tab instead?"),
-                    T("规则类型提示","Rule Type Tip"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.Yes);
-                if(ask==MessageBoxResult.Yes){
-                    if(!fileRules.Any(r=>string.Equals(r,normFile,StringComparison.OrdinalIgnoreCase)))
-                        fileRules.Add(normFile);
-                    lastFile=normFile;
-                    return;
-                }
-            }else{
-                errors.Add($"{item}：{fileErr}");
-                return;
-            }
-        }
-        var (norm,err)=Storage.ValidateDirNameExclude(item);
-        if(norm==null){
-            errors.Add($"{item}：{err}");
-            return;
-        }
-        if(!dirRules.Any(r=>string.Equals(r,norm,StringComparison.OrdinalIgnoreCase)))
-            dirRules.Add(norm);
-        lastDir=norm;
-    }
-
-    void DirInputKeyDown(object sender,KeyEventArgs e)
-    {
-        if(e.Key==Key.Enter){e.Handled=true;CommitDirInput();}
-    }
-
-    void DeleteSelectedDirRules()
-    {
-        var selected=DirRulesList.SelectedItems.Cast<RuleRow>().Select(x=>x.Pattern).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if(selected.Count==0)return;
-        dirRules.RemoveAll(r=>selected.Contains(r));
-        if(editingDirOriginal!=null&&selected.Contains(editingDirOriginal)){
-            editingDirOriginal=null;
-            DirRuleInput.Clear();
-            UpdateEditModeUi();
-        }
-        RefreshDirRules();
-    }
-
-    void DirDeleteClick(object sender,RoutedEventArgs e)=>DeleteSelectedDirRules();
-
-    void DirRulesKeyDown(object sender,KeyEventArgs e)
-    {
-        if(e.Key==Key.Delete){e.Handled=true;DeleteSelectedDirRules();}
-        else if(e.Key==Key.Enter&&DirRulesList.SelectedItems.Count==1){e.Handled=true;BeginEditDir();}
-    }
-
-    void DirAddDefaultsClick(object sender,RoutedEventArgs e)
-    {
-        if(IsSameRuleSet(dirRules,Storage.DefaultDirExcludes))return;
-        if(dirRules.Count>0&&MessageBox.Show(this,
-            T("确定将本页恢复为默认文件夹（全局）排除规则吗？本页的自定义修改将被替换（不影响其他标签页）。",
-              "Restore this tab to built-in global folder defaults? Custom rules on this tab will be replaced (other tabs unaffected)."),
-            T("恢复默认规则","Restore Defaults"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.Yes)!=MessageBoxResult.Yes)return;
-        dirRules.Clear();
-        dirRules.AddRange(Storage.DefaultDirExcludes);
-        editingDirOriginal=null;
-        DirRuleInput.Clear();
-        UpdateEditModeUi();
-        RefreshDirRules();
-    }
-
-    void DirClearClick(object sender,RoutedEventArgs e)
-    {
-        if(dirRules.Count==0)return;
-        if(MessageBox.Show(this,
-            T("确定清空本页全部文件夹（全局）规则吗？（不影响「文件名（通配符）」和「指定路径」，可随时点「恢复默认」还原。）",
-              "Clear all global folder rules on this tab? (File Wildcards and Specific Paths are not affected.)"),
-            T("清空全局文件夹规则","Clear Global Folder Rules"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        dirRules.Clear();
-        editingDirOriginal=null;
-        DirRuleInput.Clear();
-        UpdateEditModeUi();
-        RefreshDirRules();
     }
 
     // === Tab 3: Specific absolute folder paths ===
@@ -713,20 +483,20 @@ partial class ExcludesDialog : Window
     {
         if(e.Key!=Key.Escape)return;
         e.Handled=true;
-        if(editingDirOriginal!=null&&(ModeTabs.SelectedIndex==1||editingFileOriginal==null))DirCancelEditClick(sender,e);
-        else if(editingFileOriginal!=null)FileCancelEditClick(sender,e);
-        else DialogResult=false;
+        int editTab=rulePages[1].Original!=null&&(ModeTabs.SelectedIndex==1||rulePages[0].Original==null)?1:0;
+        var page=rulePages[editTab];
+        if(page.Original==null)DialogResult=false;
+        else if(editTab==ruleTab)CancelRuleEditClick(sender,e);
+        else {page.Original=null;page.Draft="";}
     }
 
     void OkClick(object sender,RoutedEventArgs e)
     {
-        if(!string.IsNullOrWhiteSpace(FileRuleInput.Text)){
-            ModeTabs.SelectedIndex=0;
-            if(!CommitFileInput())return;
-        }
-        if(!string.IsNullOrWhiteSpace(DirRuleInput.Text)){
-            ModeTabs.SelectedIndex=1;
-            if(!CommitDirInput())return;
+        RememberRulePage();
+        for(int tab=0;tab<rulePages.Length;tab++){
+            if(string.IsNullOrWhiteSpace(rulePages[tab].Draft))continue;
+            ModeTabs.SelectedIndex=tab;
+            if(!CommitRules())return;
         }
         DialogResult=true;
     }

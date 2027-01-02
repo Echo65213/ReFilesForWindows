@@ -23,14 +23,14 @@
 
 ## 下载
 
-| v1.1.1 下载 | 怎么选 |
+| v1.1.2 下载 | 怎么选 |
 | --- | --- |
-| **安装版** · [下载 EXE](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.1.1/ReFilesForWindows-1.1.1-Setup-win-x64.exe) | 想通过开始菜单打开、在 Windows 设置中卸载，选这个版本。 |
-| **免安装版** · [下载 EXE](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.1.1/ReFilesForWindows-1.1.1-Portable-win-x64.exe) | 想先试用，或把程序放到自己选的目录，下载单个 EXE 即可运行。 |
+| **安装版** · [下载 EXE](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.1.2/ReFilesForWindows-1.1.2-Setup-win-x64.exe) | 想通过开始菜单打开、在 Windows 设置中卸载，选这个版本。 |
+| **免安装版** · [下载 EXE](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.1.2/ReFilesForWindows-1.1.2-Portable-win-x64.exe) | 想先试用，或把程序放到自己选的目录，下载单个 EXE 即可运行。 |
 
 两个版本都内置 .NET 10 运行时。升级前等备份结束，从系统托盘退出旧版，再覆盖安装或替换免安装 EXE。打开「设置」，在窗口底部可以看到当前运行的版本。
 
-[所有发行版](https://github.com/Echo65213/ReFilesForWindows/releases) · [SHA-256 校验清单](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.1.1/SHA256SUMS.txt) · [版本更新记录](CHANGELOG.md)
+[所有发行版](https://github.com/Echo65213/ReFilesForWindows/releases) · [SHA-256 校验清单](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.1.2/SHA256SUMS.txt) · [版本更新记录](CHANGELOG.md)
 
 > [!NOTE]
 > 安装包未做代码签名。若 Windows 显示「Windows 已保护你的电脑」，先确认文件来自此仓库的 GitHub Release，再核对 `SHA256SUMS.txt`。具体方法见下方[常见问题](#常见问题)。
@@ -103,7 +103,7 @@
 在 GitHub Release 下载程序和 `SHA256SUMS.txt`，然后在下载目录运行以下命令。把输出和清单中同名文件的校验值逐字比对。发现不一致时，请重新从发布页下载。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\ReFilesForWindows-1.1.1-Setup-win-x64.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\ReFilesForWindows-1.1.2-Setup-win-x64.exe'
 ```
 
 将示例文件名换成实际下载的文件名。校验值用于确认文件与发布清单一致。需要在本机生成安装包时，也可以按下文从源码构建。

@@ -146,33 +146,24 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
     public static IEnumerable<Entry> Entries(string root,Entry folder,CancellationToken ct=default,int skip=0)
     {
         var target=Directory.GetParent(CheckDir(root))!.Parent!.FullName;
-        using var catalog=DirectoryIndex.OpenReader(target);
+        using var catalog=new DirectoryIndex(target);
         foreach(var item in catalog.Children(Path.GetFileName(root),folder.Index,ct,skip))yield return item;
     }
     public static IEnumerable<Entry> ListFolder(Plan p,Snapshot snapshot,string[] path,CancellationToken ct,int skip,int limit=-1,string filter="",int sort=0,bool descending=false)
     {
         CheckRepo(p);
-        using var db=DirectoryIndex.OpenReader(p.Target);
-        var parent=Top(snapshot);
-        foreach(var name in path){
-            ct.ThrowIfCancellationRequested();
-            parent=db.Lookup(snapshot.Id,parent.Index,name);
-            if(!parent.Folder)throw new IOException(L10n.T("此时间点没有该目录，请返回上一级","This folder does not exist at this snapshot; please go up"));
-        }
-        foreach(var item in db.Children(snapshot.Id,parent.Index,ct,skip,limit,filter,sort,descending))yield return item;
+        using var db=new DirectoryIndex(p.Target);
+        var parent=db.FindFolderIndex(snapshot.Id,path,ct)
+            ??throw new IOException(L10n.T("此时间点没有该目录，请返回上一级","This folder does not exist at this snapshot; please go up"));
+        foreach(var item in db.Children(snapshot.Id,parent,ct,skip,limit,filter,sort,descending))yield return item;
     }
 
     public static int FindEntryOffset(Plan p,Snapshot snapshot,string[] path,string targetName,CancellationToken ct,string filter="",int sort=0,bool descending=false)
     {
         CheckRepo(p);
-        using var db=DirectoryIndex.OpenReader(p.Target);
-        var parent=Top(snapshot);
-        foreach(var name in path){
-            ct.ThrowIfCancellationRequested();
-            parent=db.Lookup(snapshot.Id,parent.Index,name);
-            if(!parent.Folder)return -1;
-        }
-        return db.ChildOffset(snapshot.Id,parent.Index,targetName,ct,filter,sort,descending);
+        using var db=new DirectoryIndex(p.Target);
+        var parent=db.FindFolderIndex(snapshot.Id,path,ct);
+        return parent==null?-1:db.ChildOffset(snapshot.Id,parent,targetName,ct,filter,sort,descending);
     }
 
     public static Entry Top(Snapshot s)=>new("files",true,0,s.Start,"",s.RootHash,"root");
@@ -257,6 +248,24 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         var pending=CheckDir(Directory.CreateDirectory(stage.Location).FullName);
         catalog.Collect(p);
         var excludeMatcher=new ExcludeMatcher(p.Excludes??DefaultExcludes,p.ExcludedFolders);
+        IEnumerable<FileSystemInfo> ScanItems(string scanDir,int depth)
+        {
+            IEnumerator<FileSystemInfo>? enumerator=null;
+            try{
+                enumerator=new DirectoryInfo(scanDir).EnumerateFileSystemInfos().GetEnumerator();
+            }catch(Exception ex) when(depth>0&&IsMissingError(ex)&&!Directory.Exists(scanDir)){}
+            if(enumerator==null)yield break;
+            using(enumerator){
+                while(true){
+                    bool hasNext;
+                    try{hasNext=enumerator.MoveNext();}
+                    catch(Exception ex) when(depth>0&&IsMissingError(ex)&&!Directory.Exists(scanDir)){break;}
+                    if(!hasNext)break;
+                    yield return enumerator.Current;
+                }
+            }
+        }
+
         // Pre-scan all sources once to count total files for accurate overall progress and,
         // when a quota is set, verify the lower bound before writing any data.
         totalFiles=0;
@@ -266,44 +275,31 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
             void PrecheckDir(string logicalDir,string scanDir,int depth)
             {
                 if(depth>180)throw new IOException(L10n.T("目录层级过深：","Directory nesting too deep: ")+logicalDir);
-                IEnumerator<FileSystemInfo> enumerator;
-                try{
-                    enumerator=new DirectoryInfo(scanDir).EnumerateFileSystemInfos("*",new EnumerationOptions{
-                        RecurseSubdirectories=false,AttributesToSkip=0,IgnoreInaccessible=false}).GetEnumerator();
-                }catch(Exception ex) when(depth>0&&IsMissingError(ex)&&!Directory.Exists(scanDir)){
-                    return;
-                }
-                using(enumerator){
-                    while(true){
-                        bool hasNext;
-                        try{hasNext=enumerator.MoveNext();}
-                        catch(Exception ex) when(depth>0&&IsMissingError(ex)&&!Directory.Exists(scanDir)){break;}
-                        if(!hasNext)break;
-                        var item=enumerator.Current;
-                        WaitIfPaused();
-                        bool isDir=item is DirectoryInfo;
-                        string? childLogical=isDir||excludeMatcher.NeedsFullPathForFiles?Path.Combine(logicalDir,item.Name):null;
-                        if(excludeMatcher.Matches(item.Name,isDir,childLogical))continue;
-                        if(isDir){
-                            if(item.Attributes.HasFlag(FileAttributes.ReparsePoint))continue;
-                            if(!IsSafeName(item.Name)){discovered++;continue;}
-                            PrecheckDir(childLogical!,item.FullName,depth+1);
-                        }else{
-                            discovered++;
-                            if(p.QuotaBytes>0&&item is FileInfo file&&(item.Attributes&UnsupportedFile)==0&&IsSafeName(item.Name)){
-                                try{
-                                    required=checked(required+file.Length);
-                                    CheckQuota(required,p.QuotaBytes);
-                                }catch(FileNotFoundException){}
-                            }
-                        }
-                        long now=timer.ElapsedMilliseconds;
-                        if(now-lastScanReport>=150){
-                            totalFiles=discovered;
-                            EmitProgress(L10n.T($"正在统计待备份文件… 已发现 {discovered:N0} 个",$"Counting files… {discovered:N0} found"),null,0,item.Name,scanning:true,finalizing:false);
-                            lastScanReport=now;
+                foreach(var item in ScanItems(scanDir,depth)){
+                    WaitIfPaused();
+                    bool isDir=item is DirectoryInfo;
+                    string? childLogical=isDir||excludeMatcher.NeedsFullPathForFiles?Path.Combine(logicalDir,item.Name):null;
+                    if(excludeMatcher.Matches(item.Name,isDir,childLogical))continue;
+                    if(isDir){
+                        if(item.Attributes.HasFlag(FileAttributes.ReparsePoint))continue;
+                        if(!IsSafeName(item.Name)){discovered++;continue;}
+                        PrecheckDir(childLogical!,item.FullName,depth+1);
+                    }else{
+                        discovered++;
+                        if(p.QuotaBytes>0&&item is FileInfo file&&(item.Attributes&UnsupportedFile)==0&&IsSafeName(item.Name)){
+                            try{
+                                required=checked(required+file.Length);
+                                CheckQuota(required,p.QuotaBytes);
+                            }catch(FileNotFoundException){}
                         }
                     }
+                    long now=timer.ElapsedMilliseconds;
+                    if(now-lastScanReport>=150){
+                        totalFiles=discovered;
+                        EmitProgress(L10n.T($"正在统计待备份文件… 已发现 {discovered:N0} 个",$"Counting files… {discovered:N0} found"),null,0,item.Name,scanning:true,finalizing:false);
+                        lastScanReport=now;
+                    }
+
                 }
             }
             foreach(var src in p.Sources){
@@ -392,37 +388,25 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
                     }
                 }
                 var visited=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                IEnumerator<FileSystemInfo> enumerator;
-                try{
-                    enumerator=new DirectoryInfo(readDir).EnumerateFileSystemInfos().GetEnumerator();
-                }catch(Exception ex) when(depth>0&&IsMissingError(ex)&&!Directory.Exists(readDir)){
-                    return;
-                }
-                using(enumerator){
-                    while(true){
-                        bool hasNext;
-                        try{hasNext=enumerator.MoveNext();}
-                        catch(Exception ex) when(depth>0&&IsMissingError(ex)&&!Directory.Exists(readDir)){break;}
-                        if(!hasNext)break;
-                        var f=enumerator.Current;
-                        Limit(f.Name);
-                        if(!visited.Add(f.Name))continue;
-                        bool isDir=f is DirectoryInfo;
-                        string? childLogical=isDir||excludeMatcher.NeedsFullPathForFiles?Path.Combine(logicalDir,f.Name):null;
-                        if(excludeMatcher.Matches(f.Name,isDir,childLogical))continue;
-                        if(isDir){
-                            if(f.Attributes.HasFlag(FileAttributes.ReparsePoint))continue;
-                            if(!IsSafeName(f.Name)){
-                                RecordIsolated(folder.Index,f.Name,childLogical!,srcAlias,"不支持的目录名",
-                                    L10n.T("目录名不安全，已跳过该目录及其内容","Unsafe folder name. Skipped this folder and its contents."),null,0);
-                                continue;
-                            }
-                            Walk(childLogical!,folder.Index,f.Name,depth+1,srcAlias);
+                foreach(var f in ScanItems(readDir,depth)){
+                    Limit(f.Name);
+                    if(!visited.Add(f.Name))continue;
+                    bool isDir=f is DirectoryInfo;
+                    string? childLogical=isDir||excludeMatcher.NeedsFullPathForFiles?Path.Combine(logicalDir,f.Name):null;
+                    if(excludeMatcher.Matches(f.Name,isDir,childLogical))continue;
+                    if(isDir){
+                        if(f.Attributes.HasFlag(FileAttributes.ReparsePoint))continue;
+                        if(!IsSafeName(f.Name)){
+                            RecordIsolated(folder.Index,f.Name,childLogical!,srcAlias,"不支持的目录名",
+                                L10n.T("目录名不安全，已跳过该目录及其内容","Unsafe folder name. Skipped this folder and its contents."),null,0);
                             continue;
                         }
-                        BackupFile(logicalDir,readDir,folder.Index,f.Name,srcAlias,retries,0);
-                        if(retries.Count>=1024)DrainRetries();
+                        Walk(childLogical!,folder.Index,f.Name,depth+1,srcAlias);
+                        continue;
                     }
+                    BackupFile(logicalDir,readDir,folder.Index,f.Name,srcAlias,retries,0);
+                    if(retries.Count>=1024)DrainRetries();
+
                 }
                 DrainRetries();
             }
@@ -571,13 +555,10 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         CheckRepo(current);
         if(s.Plan.Identity!=current.Identity)throw new IOException(L10n.T("快照与仓库不匹配","Snapshot does not match this repository"));
         CheckDir(Root(current,s.Id));
-        using var catalog=DirectoryIndex.OpenReader(current.Target);
+        using var catalog=new DirectoryIndex(current.Target);
         if(output==null)catalog.CheckIndex(s);
-        var parent=Top(s);
-        foreach(string part in path){
-            parent=catalog.Lookup(s.Id,parent.Index,part);
-            if(!parent.Folder)throw new IOException(L10n.T("无效快照路径","Invalid snapshot path"));
-        }
+        var parent=catalog.FindFolderIndex(s.Id,path,token)
+            ??throw new IOException(L10n.T("无效快照路径","Invalid snapshot path"));
         if(output!=null){
             output=CheckDir(output);
             if(Overlap(current.Target,output)||current.Sources.Concat(s.Plan.Sources).Any(x=>Overlap(output,x.Path))||Overlap(Home,output))
@@ -587,7 +568,7 @@ public sealed partial class Engine(CancellationToken token,Action<string> progre
         var chosen=selected.Select(x=>x.Name).ToHashSet(StringComparer.Ordinal);
         int done=0,skippedCount=0;
         foreach(var chosenName in chosen){
-            var e=catalog.Lookup(s.Id,parent.Index,chosenName);
+            var e=catalog.Lookup(s.Id,parent,chosenName);
             if(output==null){Visit(e,null);done++;continue;}
             string final=Path.Combine(output,e.Name);
             int suffix=2;

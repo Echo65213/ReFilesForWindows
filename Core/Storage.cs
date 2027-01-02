@@ -72,72 +72,51 @@ public static partial class Storage
     static readonly char[] InvalidNameChars=Path.GetInvalidFileNameChars();
     internal sealed class ExcludeMatcher
     {
-        readonly HashSet<string>? exactAll,exactDir,exactFullDirs;
-        readonly string[] wildAll,wildDir;
-        readonly string[][] multiAll,multiDir;
-        public bool IsEmpty {get;}
-        public bool HasFolderPaths=>exactFullDirs!=null;
-        public bool NeedsFullPathForFiles=>multiAll.Length>0;
+        sealed class Patterns
+        {
+            readonly HashSet<string> exact=new(StringComparer.OrdinalIgnoreCase);
+            readonly List<string> wildcards=[];
+            readonly List<string[]> paths=[];
+            public bool NeedsFullPath=>paths.Count>0;
+
+            public void Add(string[] segments)
+            {
+                if(segments.Length>1)paths.Add(segments);
+                else if(segments[0].IndexOfAny(['*','?'])>=0)wildcards.Add(segments[0]);
+                else exact.Add(segments[0]);
+            }
+
+            public bool Matches(string name,string? fullPath)
+            {
+                if(exact.Contains(name))return true;
+                foreach(var pattern in wildcards)
+                    if(System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(pattern,name,ignoreCase:true))return true;
+                if(!string.IsNullOrEmpty(fullPath))
+                    foreach(var segments in paths)
+                        if(MatchesPathSegments(segments,fullPath))return true;
+                return false;
+            }
+        }
+
+        readonly Patterns all=new(),directories=new();
+        readonly HashSet<string> exactFullDirs;
+        public bool NeedsFullPathForFiles=>all.NeedsFullPath;
+
         public ExcludeMatcher(string[]? excludes,string[]? excludedFolders=null)
         {
-            List<string>? wAll=null,wDir=null;
-            List<string[]>? mAll=null,mDir=null;
-            if(excludes!=null){
-                foreach(var raw in excludes){
-                    if(!TryParseExcludePattern(raw,out var segments,out bool dirOnly))continue;
-                    if(segments.Length>1){
-                        if(dirOnly)(mDir??=[]).Add(segments);
-                        else (mAll??=[]).Add(segments);
-                        continue;
-                    }
-                    string pat=segments[0];
-                    bool hasWild=pat.IndexOfAny(['*','?'])>=0;
-                    if(dirOnly){
-                        if(hasWild)(wDir??=[]).Add(pat);
-                        else (exactDir??=new(StringComparer.OrdinalIgnoreCase)).Add(pat);
-                    }else{
-                        if(hasWild)(wAll??=[]).Add(pat);
-                        else (exactAll??=new(StringComparer.OrdinalIgnoreCase)).Add(pat);
-                    }
-                }
-            }
-            if(excludedFolders!=null){
-                foreach(var raw in excludedFolders){
-                    if(NormalizeExcludedFolder(raw) is string folder)
-                        (exactFullDirs??=new(StringComparer.OrdinalIgnoreCase)).Add(folder);
-                }
-            }
-            wildAll=wAll?.ToArray()??[];
-            wildDir=wDir?.ToArray()??[];
-            multiAll=mAll?.ToArray()??[];
-            multiDir=mDir?.ToArray()??[];
-            IsEmpty=exactAll==null&&exactDir==null&&exactFullDirs==null&&
-                    wildAll.Length==0&&wildDir.Length==0&&multiAll.Length==0&&multiDir.Length==0;
+            foreach(var raw in excludes??[])
+                if(TryParseExcludePattern(raw,out var segments,out bool dirOnly))
+                    (dirOnly?directories:all).Add(segments);
+            exactFullDirs=new(NormalizeExcludedFolders(excludedFolders),StringComparer.OrdinalIgnoreCase);
         }
+
         public bool Matches(string name,bool isDirectory,string? fullPath=null)
         {
-            if(IsEmpty)return false;
-            if(isDirectory&&exactFullDirs!=null&&!string.IsNullOrEmpty(fullPath)){
+            if(isDirectory&&exactFullDirs.Count>0&&!string.IsNullOrEmpty(fullPath)){
                 var probe=fullPath.Length>3&&fullPath.EndsWith('\\')?fullPath.TrimEnd('\\'):fullPath;
                 if(exactFullDirs.Contains(probe))return true;
             }
-            if(exactAll!=null&&exactAll.Contains(name))return true;
-            if(isDirectory&&exactDir!=null&&exactDir.Contains(name))return true;
-            foreach(var pat in wildAll)
-                if(System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(pat,name,ignoreCase:true))return true;
-            if(isDirectory){
-                foreach(var pat in wildDir)
-                    if(System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(pat,name,ignoreCase:true))return true;
-            }
-            if(!string.IsNullOrEmpty(fullPath)){
-                foreach(var segs in multiAll)
-                    if(MatchesPathSegments(segs,fullPath))return true;
-                if(isDirectory){
-                    foreach(var segs in multiDir)
-                        if(MatchesPathSegments(segs,fullPath))return true;
-                }
-            }
-            return false;
+            return all.Matches(name,fullPath)||isDirectory&&directories.Matches(name,fullPath);
         }
     }
     public static bool SameSource(Source a,Source b)=>
@@ -287,10 +266,10 @@ public static partial class Storage
     public static readonly string[] DefaultDirExcludes=[
         // OS recycle & metadata folders
         "/$RECYCLE.BIN/","/System Volume Information/","/__MACOSX/",
-        // Dev dependencies, VCS & IDE/build caches (leaves /target/ and /out/ opt-in so user data folders aren't unexpectedly skipped)
+        // Dev dependencies, VCS & IDE/build caches (keep /out/ opt-in)
         "/node_modules/","/.pnpm-store/","/.git/","/.svn/","/.hg/",
         "/__pycache__/","/.venv/","/.pytest_cache/","/.mypy_cache/","/.ruff_cache/","/.tox/",
-        "/.vs/","/.idea/","/.gradle/","/.next/","/.nuxt/","/.vite/","/.angular/","/.turbo/","/.parcel-cache/","/.cache/","/obj/",
+        "/.vs/","/.idea/","/.gradle/","/.next/","/.nuxt/","/.vite/","/.angular/","/.turbo/","/.parcel-cache/","/.cache/","/obj/","/target/",
         // Video, photo & 3D render caches
         "/Adobe Premiere Pro Video Previews/","/Adobe Premiere Pro Audio Previews/",
         "/Media Cache/","/Media Cache Files/","/Peak Files/","/CacheClip/","/*Previews.lrdata/","/DerivedDataCache/","/ShaderCache/"
@@ -309,34 +288,6 @@ public static partial class Storage
         }
         return false;
     }
-    public static (string? Normalized,string? Error) ValidateDirNameExclude(string? raw)
-    {
-        if(string.IsNullOrWhiteSpace(raw))
-            return (null,L10n.T("目录规则不能为空","Folder rule cannot be empty"));
-        var trimmed=raw.Trim();
-        if(Path.IsPathFullyQualified(trimmed))
-            return (null,L10n.T("绝对路径请使用「指定路径」标签页选择","Use the Specific Paths tab for absolute folder paths"));
-        if(HasBadExcludeChars(trimmed))
-            return (null,L10n.T("目录名包含无效字符（不能包含 < > \" | : 等字符，也不要加引号）","Folder name contains invalid characters (< > \" | : or quotes are not allowed)"));
-        if(trimmed.Contains("**",StringComparison.Ordinal))
-            return (null,L10n.T("不支持 ** 跨多层通配；请写具体目录名或层级，如 /target/ 或 /a/b/","\"**\" is not supported; enter a folder name or nested path such as /target/ or /a/b/"));
-        var inner=trimmed.Trim('/','\\');
-        if(inner.Length==0)
-            return (null,L10n.T("请填写目录名称，如 /target/ 或 /a/b/","Enter a folder name, e.g. /target/ or /a/b/"));
-        var rawParts=inner.Split(['/','\\']);
-        if(rawParts.Any(p=>string.IsNullOrWhiteSpace(p)))
-            return (null,L10n.T("路径中包含空的目录层级（例如连续斜杠 //），请检查格式","Path contains an empty segment (such as //); please check the format"));
-        var parts=new string[rawParts.Length];
-        for(int i=0;i<rawParts.Length;i++){
-            var p=rawParts[i].Trim();
-            if(p is "." or "..")
-                return (null,L10n.T("不支持 . 或 .. 相对目录跳转，请直接写目录名（如 /a/b/）","Relative segments (. or ..) are not supported; write folder names directly (e.g. /a/b/)"));
-            parts[i]=p;
-        }
-        if(parts.All(p=>p.Trim('*','?').Length==0))
-            return (null,L10n.T("不能使用纯通配符（如 /*/），这会跳过所有子文件夹","Pure wildcards (such as /*/) are blocked because they would skip all folders"));
-        return ("/"+string.Join('/',parts)+"/",null);
-    }
     static bool IsWildcardAllSegment(string p)=>
         p.Contains('*')&&p.Trim('*','?').Length==0&&p.Count(c=>c=='?')<=1;
     static bool IsWildcardAllLeaf(string p)=>
@@ -345,7 +296,11 @@ public static partial class Storage
         TryParseExcludePattern(raw,out var parts,out bool dirOnly)&&!dirOnly&&
         (parts.Length==1?parts[0].Trim('*','?').Length==0||IsWildcardAllLeaf(parts[0]):
             parts[..^1].All(IsWildcardAllSegment)&&IsWildcardAllLeaf(parts[^1]));
-    public static (string? Normalized,string? Error) ValidateFileExclude(string? raw)
+
+    public static (string? Normalized,string? Error) ValidateDirNameExclude(string? raw)=>ValidateExclude(raw,directory:true);
+    public static (string? Normalized,string? Error) ValidateFileExclude(string? raw)=>ValidateExclude(raw,directory:false);
+
+    static (string? Normalized,string? Error) ValidateExclude(string? raw,bool directory)
     {
         if(string.IsNullOrWhiteSpace(raw))
             return (null,L10n.T("规则不能为空","Rule cannot be empty"));
@@ -355,28 +310,28 @@ public static partial class Storage
         if(HasBadExcludeChars(trimmed))
             return (null,L10n.T("规则包含无效字符（不能包含 < > \" | : 等字符，也不要加引号）","Rule contains invalid characters (< > \" | : or quotes are not allowed)"));
         if(trimmed.Contains("**",StringComparison.Ordinal))
-            return (null,L10n.T("不支持 ** 跨多层通配；全局匹配请写 *.txt 或 table1.*，限定目录请写 /mydb/table1.*","\"**\" is not supported; use *.txt or table1.* globally, or /mydb/table1.* for a specific folder"));
-        if(IsDirNameExclude(trimmed))
-            return (null,L10n.T("以 / 结尾的文件夹规则请在「文件夹（全局）」标签页设置","Use the Global Folders tab for folder rules ending with /"));
-        var inner=trimmed.TrimStart('/','\\');
+            return (null,L10n.T("不支持 ** 跨多层通配。请使用具体目录或单段通配符，如 /a/b/、*.txt 或 /mydb/table1.*","\"**\" is not supported. Use a folder name or a single-segment wildcard, e.g. /a/b/, *.txt or /mydb/table1.*"));
+        if(!directory&&IsDirNameExclude(trimmed))
+            return (null,L10n.T("请在「文件夹（全局）」标签页设置此目录规则","Use the Global Folders tab for this folder rule"));
+        var inner=directory?trimmed.Trim('/','\\'):trimmed.TrimStart('/','\\');
         if(inner.Length==0)
-            return (null,L10n.T("规则格式不完整，请输入如 *.tmp 或 /src/*.txt","Incomplete rule; enter a pattern such as *.tmp or /src/*.txt"));
-        var rawParts=inner.Split(['/','\\']);
-        if(rawParts.Any(p=>string.IsNullOrWhiteSpace(p)))
+            return (null,L10n.T("规则格式不完整，请输入如 /a/b/、*.tmp 或 /src/*.txt","Incomplete rule. Enter a pattern such as /a/b/, *.tmp or /src/*.txt"));
+        var parts=inner.Split(['/','\\'],StringSplitOptions.TrimEntries);
+        if(parts.Any(p=>p.Length==0))
             return (null,L10n.T("路径中包含空层级（例如连续斜杠 //），请检查格式","Path contains an empty segment (such as //); please check the format"));
-        var parts=new string[rawParts.Length];
-        for(int i=0;i<rawParts.Length;i++){
-            var p=rawParts[i].Trim();
-            if(p is "." or "..")
-                return (null,L10n.T("不支持 . 或 .. 相对路径跳转，请写如 /src/*.txt","Relative segments (. or ..) are not supported; write e.g. /src/*.txt"));
-            parts[i]=p;
+        if(parts.Any(p=>p is "." or ".."))
+            return (null,L10n.T("不支持 . 或 .. 相对路径跳转","Relative segments (. or ..) are not supported"));
+        if(directory){
+            if(parts.All(p=>p.Trim('*','?').Length==0))
+                return (null,L10n.T("不能使用纯通配符（如 /*/），这会跳过所有子文件夹","Pure wildcards (such as /*/) are blocked because they would skip all folders"));
+            return ("/"+string.Join('/',parts)+"/",null);
         }
         var leaf=parts[^1];
-        if(leaf.EndsWith(".*",StringComparison.Ordinal)==false&&leaf.EndsWith('.')&&leaf.Contains('*'))
+        if(leaf.EndsWith('.')&&leaf.Contains('*'))
             return (null,L10n.T("后缀不完整（例如 *. 无法匹配常规文件），请补充扩展名如 *.tmp","Incomplete extension (such as *.); include an extension like *.tmp"));
         if(IsUniversalExclude(trimmed))
             return (null,L10n.T("请指定文件名、后缀或目录名，纯通配规则（如 *、*.*、/*/*）可能导致备份为空","Include a filename, extension or folder name. Wildcard-only rules such as *, *.* or /*/* can leave the backup empty."));
-        return (parts.Length==1?parts[0]:"/"+string.Join('/',parts),null);
+        return (parts.Length==1?leaf:"/"+string.Join('/',parts),null);
     }
     public static string? NormalizeDirNameExclude(string? raw)=>ValidateDirNameExclude(raw).Normalized;
     public static string? NormalizeFileExclude(string? raw)=>ValidateFileExclude(raw).Normalized;
@@ -437,32 +392,6 @@ public static partial class Storage
             .Select(x=>x!)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
-    }
-    public static bool IsExcluded(string name,bool isDirectory,string[]? excludes)=>
-        IsExcluded(name,isDirectory,excludes,null,null);
-    public static bool IsExcluded(string name,bool isDirectory,string[]? excludes,string[]? excludedFolders,string? fullPath)
-    {
-        if(isDirectory&&excludedFolders!=null&&excludedFolders.Length>0&&!string.IsNullOrEmpty(fullPath)){
-            var normProbe=NormalizeExcludedFolder(fullPath);
-            if(normProbe!=null){
-                foreach(var rawFolder in excludedFolders){
-                    var normRule=NormalizeExcludedFolder(rawFolder);
-                    if(normRule!=null&&string.Equals(normProbe,normRule,StringComparison.OrdinalIgnoreCase))return true;
-                }
-            }
-        }
-        if(excludes==null||excludes.Length==0)return false;
-        var nameSpan=name.AsSpan();
-        foreach(var raw in excludes){
-            if(!TryParseExcludePattern(raw,out var segments,out bool dirOnly))continue;
-            if(dirOnly&&!isDirectory)continue;
-            if(segments.Length>1){
-                if(!string.IsNullOrEmpty(fullPath)&&MatchesPathSegments(segments,fullPath))return true;
-            }else if(System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(segments[0],nameSpan,ignoreCase:true)){
-                return true;
-            }
-        }
-        return false;
     }
     public static bool Overlap(string a,string b)=>(a+"\\").StartsWith(b+"\\",StringComparison.OrdinalIgnoreCase)||(b+"\\").StartsWith(a+"\\",StringComparison.OrdinalIgnoreCase);
     public static readonly string Home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TimeBackup");
