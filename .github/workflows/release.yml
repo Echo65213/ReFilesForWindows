@@ -78,7 +78,7 @@ jobs:
             $fence
             ""
             "---"
-            "*开源与版权声明：本项目按 MIT 许可证开源，为 Vibe Coding（AI 辅助编程）作品，软件名称与图标均来自 AI 设计。如涉嫌侵权请联系 zhangfulei6521@163.com。*"
+            "*开源与版权声明：本项目按 Apache-2.0 许可证开源，为 Vibe Coding（AI 辅助编程）作品，软件名称与图标均来自 AI 设计。如涉嫌侵权请联系 zhangfulei6521@163.com。*"
           ) -join "`n"
           Set-Content -LiteralPath (Join-Path $relDir 'RELEASE_NOTES.md') -Value $notes -Encoding utf8
       - name: Publish GitHub Release

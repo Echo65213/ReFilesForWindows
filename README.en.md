@@ -12,7 +12,7 @@
   <a href="README.md">简体中文</a>
 </p>
 
-<p align="center">Windows 10 (1809+) / Windows 11 x64 · Local NTFS drives · MIT license</p>
+<p align="center">Windows 10 (1809+) / Windows 11 x64 · Local NTFS drives · Apache-2.0 license</p>
 
 <p align="center">
   <picture>
@@ -163,4 +163,4 @@ Output goes to `artifacts/`. Use `./build.ps1 -FrameworkDependent` to build a po
 - [Contribute](CONTRIBUTING.md) · [Report a bug](https://github.com/Echo65213/ReFilesForWindows/issues) · [Report a security issue privately](SECURITY.md)
 - [Technical and user guide](docs/guide.md) · [Development history](docs/optimization-log.md) · [Changelog](CHANGELOG.md)
 
-This project, including its name and icon, was created with AI assistance. It is distributed as is under the MIT license. For questions about the name, icon, or copyright, contact `zhangfulei6521@163.com`. [Read the license](LICENSE)
+This project, including its name and icon, was created with AI assistance. It is distributed as is under the Apache-2.0 license; please retain attribution and copyright notices when redistributing or creating derivative works. For questions about the name, icon, or copyright, contact `zhangfulei6521@163.com`. [Read the license](LICENSE) · [NOTICE](NOTICE)

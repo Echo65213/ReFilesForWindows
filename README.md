@@ -12,7 +12,7 @@
   <a href="README.en.md">English</a>
 </p>
 
-<p align="center">Windows 10（1809+）/ Windows 11 x64 · 本地 NTFS · MIT 开源</p>
+<p align="center">Windows 10（1809+）/ Windows 11 x64 · 本地 NTFS · Apache-2.0 开源</p>
 
 <p align="center">
   <picture>
@@ -163,4 +163,4 @@ cd ReFilesForWindows
 - [参与开发](CONTRIBUTING.md) · [反馈问题](https://github.com/Echo65213/ReFilesForWindows/issues) · [私下报告安全问题](SECURITY.md)
 - [技术与操作指南](docs/guide.md) · [项目优化日志](docs/optimization-log.md) · [更新记录](CHANGELOG.md)
 
-本项目使用 AI 辅助开发，软件名称与图标采用 AI 辅助设计。按 MIT 许可证发布，项目按原样提供。名称、图标或版权相关问题可联系 `zhangfulei6521@163.com`。[查看许可证](LICENSE)
+本项目使用 AI 辅助开发，软件名称与图标采用 AI 辅助设计。按 Apache-2.0 许可证发布，项目按原样提供。分发或二次开发请按协议保留来源与版权声明。名称、图标或版权相关问题可联系 `zhangfulei6521@163.com`。[查看许可证](LICENSE) · [来源声明](NOTICE)
