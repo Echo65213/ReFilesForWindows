@@ -127,14 +127,18 @@ public static class ThemeManager
 
     public static void Attach(Window window)
     {
-        void SyncTitleBar()=>ApplyTitleBar(window,isDark);
-        window.SourceInitialized+=(_,_)=>SyncTitleBar();
+        void OnSourceInitialized(object? sender,EventArgs e)=>ApplyTitleBar(window,isDark,redrawFrame:false);
+        void SyncTitleBar()=>ApplyTitleBar(window,isDark,redrawFrame:true);
+        window.SourceInitialized+=OnSourceInitialized;
         ThemeChanged+=SyncTitleBar;
-        window.Closed+=(_,_)=>ThemeChanged-=SyncTitleBar;
-        if(window.IsLoaded)SyncTitleBar();
+        window.Closed+=(_,_)=>{
+            window.SourceInitialized-=OnSourceInitialized;
+            ThemeChanged-=SyncTitleBar;
+        };
+        if(window.IsLoaded)ApplyTitleBar(window,isDark,redrawFrame:window.IsVisible);
     }
 
-    static void ApplyTitleBar(Window window,bool dark)
+    static void ApplyTitleBar(Window window,bool dark,bool redrawFrame)
     {
         try{
             var hwnd=new WindowInteropHelper(window).Handle;
@@ -142,7 +146,10 @@ public static class ThemeManager
             int value=dark?1:0;
             if(DwmSetWindowAttribute(hwnd,DwmwaUseImmersiveDarkMode,ref value,sizeof(int))!=0)
                 DwmSetWindowAttribute(hwnd,DwmwaUseImmersiveDarkModeLegacy,ref value,sizeof(int));
-            SetWindowPos(hwnd,IntPtr.Zero,0,0,0,0,0x0027);
+            // Avoid SWP_FRAMECHANGED before the window is visible/centered; on Windows 11 DWM
+            // it flashes an unpainted black frame at the pre-center top-left position.
+            if(redrawFrame&&window.IsVisible)
+                SetWindowPos(hwnd,IntPtr.Zero,0,0,0,0,0x0037);
         }catch{}
     }
 

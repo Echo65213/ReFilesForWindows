@@ -1,5 +1,11 @@
 # 更新记录
 
+## 1.1.3
+
+- **修复打开全局搜索及子窗口时屏幕左上角闪现黑框**：
+  - 调整 `ThemeManager.ApplyTitleBar`：在窗口 `SourceInitialized` 阶段仅调用 `DwmSetWindowAttribute`，不再于窗口居中与首帧渲染前触发 `SetWindowPos(SWP_FRAMECHANGED)`，消除 Windows 11 DWM 在左上角闪现未渲染黑框的现象；已显示窗口动态切换主题时补充 `SWP_NOACTIVATE`（`0x0037`），避免抢夺焦点，并在关闭窗口时解绑 `SourceInitialized`。
+  - 为「全局搜索」弹窗补充 `ShowInTaskbar="False"`，与其他模态子窗口保持一致，避免打开时任务栏闪烁。
+
 ## 1.1.2
 
 - **全局文件夹默认排除新增 `/target/`**：

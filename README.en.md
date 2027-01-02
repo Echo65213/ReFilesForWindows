@@ -23,14 +23,14 @@
 
 ## Download
 
-| v1.1.2 downloads | When to choose it |
+| v1.1.3 downloads | When to choose it |
 | --- | --- |
-| **Installer** · [Download EXE](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.1.2/ReFilesForWindows-1.1.2-Setup-win-x64.exe) | Use the Start menu to open the app and Windows Settings to uninstall it. |
-| **Portable** · [Download EXE](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.1.2/ReFilesForWindows-1.1.2-Portable-win-x64.exe) | Try the app with a single EXE or run it from a folder of your choice. |
+| **Installer** · [Download EXE](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.1.3/ReFilesForWindows-1.1.3-Setup-win-x64.exe) | Use the Start menu to open the app and Windows Settings to uninstall it. |
+| **Portable** · [Download EXE](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.1.3/ReFilesForWindows-1.1.3-Portable-win-x64.exe) | Try the app with a single EXE or run it from a folder of your choice. |
 
 Both editions include the .NET 10 runtime. Before upgrading, wait for any backup to finish and exit the old version from the system tray. Then run the new installer or replace the portable EXE. The footer in Settings shows the version currently running.
 
-[All releases](https://github.com/Echo65213/ReFilesForWindows/releases) · [SHA-256 manifest](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.1.2/SHA256SUMS.txt) · [Changelog](CHANGELOG.md)
+[All releases](https://github.com/Echo65213/ReFilesForWindows/releases) · [SHA-256 manifest](https://github.com/Echo65213/ReFilesForWindows/releases/download/v1.1.3/SHA256SUMS.txt) · [Changelog](CHANGELOG.md)
 
 > [!NOTE]
 > The release binaries are unsigned. If Windows shows “Windows protected your PC,” confirm that the download came from this repository's GitHub Release and compare it against `SHA256SUMS.txt`. See the [FAQ](#faq) for the verification command.
@@ -103,7 +103,7 @@ Actual throughput varies with your hardware and files. The engine uses streaming
 Download the app and `SHA256SUMS.txt` from the GitHub Release. Run this command in your download folder and compare the output with the checksum next to the matching filename in the manifest. If the hashes differ, download the file again from the release page.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\ReFilesForWindows-1.1.2-Setup-win-x64.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\ReFilesForWindows-1.1.3-Setup-win-x64.exe'
 ```
 
 Replace the example filename with the file you downloaded. A matching checksum confirms the file matches the release manifest. You can also build the installer locally using the instructions below.
